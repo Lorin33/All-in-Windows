@@ -21,13 +21,14 @@ partial class Island {
         using(var fmt=new StringFormat{Alignment=(StringAlignment)align,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
             g.DrawString(s,f,b,r,fmt);
     }
-    static void FolderMark(Graphics g,int x,int y,int w,Color ink){
+    static void FolderMark(Graphics g,int x,int y,int w,Color ink,Color? inside=null){
         int h=w*7/10;
         using(var path=new GraphicsPath()){
             path.AddLines(new Point[]{new Point(x,y+h),new Point(x,y),new Point(x+w*4/10,y),new Point(x+w*55/100,y+h/4),new Point(x+w,y+h/4),new Point(x+w,y+h)});
             path.CloseFigure();
+            using(var b=new SolidBrush(inside??Color.FromArgb(52,ink)))g.FillPath(b,path);
             using(var p=new Pen(ink,Math.Max(1.6f,w*.075f))){p.LineJoin=LineJoin.Round;g.DrawPath(p,path);}
-            using(var b=new SolidBrush(Color.FromArgb(52,ink)))g.FillPath(b,path);
+
         }
     }
     sealed class Home:Form{
@@ -263,9 +264,9 @@ partial class Island {
                 popup=new Choice{field=r,box=new Rectangle(x,py,w,h),index=idx,focus=idx,labels=options,set=changed,draw=draw,step=step,slots=slots,first=Math.Min(options.Length-slots,Math.Max(0,idx-slots/2))};
             });
         }
-        void Palette(Graphics g,int x,int y,int w,int index,Action<int> change,bool accent=false){
+        void Palette(Graphics g,int x,int y,int w,int index,Action<int> change,bool accent=false,string caption=null){
             var labels=accent?accentNames:schemeNames;var paints=accent?accents:surfaces;
-            SelectBox(g,x,y,w,accent?"Акцент":"Фон",labels,index,change,delegate(Graphics gr,int i,Rectangle r){
+            SelectBox(g,x,y,w,caption??(accent?"Акцент":"Фон"),labels,index,change,delegate(Graphics gr,int i,Rectangle r){
                 int cy=r.Y+r.Height/2;
                 Fill(gr,new Rectangle(r.X,cy-8,16,16),8,paints[i]);
                 using(var p=new Pen(Color.FromArgb(95,255,255,255)))gr.DrawEllipse(p,r.X,cy-8,16,16);
@@ -337,13 +338,14 @@ partial class Island {
             Section(g,83,104);
             using(var p=Round(new Rectangle(234,83,558,104),36))
             using(var b=new LinearGradientBrush(new Rectangle(234,83,558,104),C(0x1b4051),C(0x3a375a),20f))g.FillPath(b,p);
-            int px=app.paused?252:app.centered?344:336;
-            if(!app.paused && (app.showVPN || app.showZap)){
-                int w=app.showVPN && app.showZap?86:46;
+            int px=app.paused?252:app.centered?380:372;
+            if(!app.paused){
+                int w=40+(app.showVPN?44:0)+(app.showZap?40:0);
                 var quick=new Rectangle(px-w-9,109,w,52);
                 Fill(g,quick,24,app.colors[app.tint]);
                 if(app.showVPN)Txt(g,"VPN",new Rectangle(quick.Left,109,44,52),Math.Min(18,14*app.iconScale/100),white,true,1);
-                if(app.showZap)DrawLock(g,quick.Right-22,135,Math.Min(60,40*app.iconScale/100),app.zapRunning?1:0,app.zapRunning?mint:white);
+                DrawHammer(g,quick.Right-20,135,Math.Min(32,23*app.iconScale/100),white);
+                if(app.showZap)DrawLock(g,quick.Right-60,135,Math.Min(60,40*app.iconScale/100),app.zapRunning?1:0,app.zapRunning?mint:white);
             }
             if(app.background)Fill(g,new Rectangle(px,109,270,52),26,Color.FromArgb(app.alpha*255/100,app.colors[app.tint]));
             string[] sym={"\uE782","\uE721","\uE8B7","\uE774","\uE713","\uE756"};
@@ -352,7 +354,7 @@ partial class Island {
                 else if(i==2)FolderMark(g,px+105,128,20,accents[3]);
                 else Txt(g,sym[i],new Rectangle(px+11+42*i,109,40,52),20,i<2?white:accents[i],false,1,"Segoe MDL2 Assets");
             }
-            int ax=app.groupTray?px+282:650;
+            int ax=app.groupTray?px+280:654;
             Fill(g,new Rectangle(ax,109,app.folded?52:126,52),26,Color.FromArgb(app.alpha*255/100,app.colors[app.tint]));
             Txt(g,app.folded?"\uE76C":"\uE76B",new Rectangle(ax+3,109,42,52),14*app.iconScale/100,white,false,1,"Segoe MDL2 Assets");
             if(!app.folded)Txt(g,"\uE767   \uE701   \uE823",new Rectangle(ax+36,109,86,52),14,white,false,1,"Segoe MDL2 Assets");
@@ -731,8 +733,7 @@ partial class Island {
             string[] names={"Документы","Музыка","Фото","Видео"};
             for(int i=0;i<4;i++){
                 int x=333+120*i;
-                if(i==0)FolderMark(g,x-size/2,152-size*7/20,size,ink);
-                else Txt(g,new[]{"","\uE8D6","\uEB9F","\uE714"}[i],new Rectangle(x-46,112,92,79),size,ink,false,1,"Segoe MDL2 Assets");
+                FolderArt(g,x,152,size,ink);
                 Txt(g,names[i],new Rectangle(x-56,186,112,29),13,white,false,1);
             }
             Section(g,262,102);
@@ -740,10 +741,10 @@ partial class Island {
             Txt(g,"Дважды нажмите на папку, чтобы открыть сетку файлов и ярлыков.",new Rectangle(255,315,520,30),14,muted);
             Section(g,376,225);
             Palette(g,256,393,161,app.folderTheme,delegate(int i){app.folderTheme=i;app.SaveExtras();});
-            Palette(g,429,393,158,app.folderColor,delegate(int i){app.folderColor=i;app.SaveExtras();},true);
+            Palette(g,429,393,158,app.folderColor,app.ChooseFolderColor,true,"Цвет папок");
             SelectBox(g,600,393,166,"Столбцы",new[]{"3","4","5","6"},app.cols-3,delegate(int i){app.cols=i+3;app.SaveExtras();});
             ScaleRow(g,480,"Размер значков",app.folderScale,delegate(int n){app.folderScale=n;app.SaveExtras();});
-            Txt(g,"Размер значка в папке",new Rectangle(256,546,325,35),14,muted);
+            Txt(g,"Размер значков",new Rectangle(256,546,325,35),14,muted);
             Txt(g,size+" px",new Rectangle(610,546,154,35),14,white,true,2);
         }
         void PickFile(bool vpn){

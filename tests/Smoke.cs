@@ -58,6 +58,17 @@ partial class Island {
         using(var key=Registry.CurrentUser.CreateSubKey(runKey))key.SetValue(NameApp,"\""+demo+"\" --silent");
         ClearOptions(demo);
         Check(Registry.CurrentUser.OpenSubKey(prefs)==null,"Remove sandbox preferences");
+        using(var searchKey=Registry.CurrentUser.CreateSubKey(searchSettings)){
+            foreach(int original in new[]{-1,0,1,2,3}){
+                if(original<0)searchKey.DeleteValue(searchMode,false);else searchKey.SetValue(searchMode,original);
+                SetSearchIcon(true);SetSearchIcon(true);
+                Check((int)searchKey.GetValue(searchMode)==1,"Native search icon from "+original);
+                searchKey.SetValue(searchMode,2);SetSearchIcon(true);
+                Check((int)searchKey.GetValue(searchMode)==1,"Force icon after shell reset "+original);
+                SetSearchIcon(false);
+                Check((int)searchKey.GetValue(searchMode,-1)==original,"Restore native search "+original);
+            }
+        }
         var albumPath=Directory.CreateDirectory("AlbumTest").FullName;
         foreach(var name in new[]{"10.mp3","2.flac","cover.png","1.wav"})File.WriteAllText(Path.Combine(albumPath,name),"");
         var tracks=Music.Playlist(new[]{albumPath});
@@ -114,6 +125,30 @@ partial class Island {
                 var viewButton=new Panel{Bounds=new Rectangle(392,0,48,40)};
                 strip.Controls.AddRange(new Control[]{viewButton,startButton,searchBox});
                 strip.Show();Pump(30);
+                using(var bitmap=new Bitmap(64,64)){
+                    using(var graphics=Graphics.FromImage(bitmap))FolderArt(graphics,32,32,42,accents[0]);
+                    bool solid=true;
+                    for(int i=0;i<64;i++)for(int j=0;j<64;j++){
+                        var pixel=bitmap.GetPixel(i,j);
+                        if(pixel.A==255 && pixel.ToArgb()!=accents[0].ToArgb())solid=false;
+                    }
+                    Check(solid && bitmap.GetPixel(32,32).A==255 && bitmap.GetPixel(46,19).A==0,"Solid single-color folder with transparent tab cutout");
+                    bitmap.Save("solid.png");
+                }
+                string sample=Directory.CreateDirectory(Path.Combine(UserDesktop,"Sample")).FullName;
+                string ini=Path.Combine(sample,"desktop.ini");
+                string art=FolderIcon(0,100);
+                Check(ConfigureFolder(sample,art) && (File.GetAttributes(ini)&FileAttributes.Hidden)!=0,"Hidden desktop.ini");
+                Check(ConfigureFolder(sample,FolderIcon(2,150)),"Change icon");
+                app.folderMode=true;app.folderScale=100;
+                app.ChooseFolderColor(3);
+                Check(File.ReadAllText(ini)==FolderConfig(FolderIcon(3,100),false),"Immediate color before first desktop scan");
+                app.ChooseFolderColor(0);
+                Check(File.ReadAllText(ini)==FolderConfig(art,false),"Immediate return to cached color");
+                ClearBadges();Check(!File.Exists(ini) && (File.GetAttributes(sample)&FileAttributes.ReadOnly)==0,"Restore native folder");
+                File.WriteAllText(ini,"custom");
+                Check(!ConfigureFolder(sample,art) && File.ReadAllText(ini)=="custom","Keep existing desktop.ini");
+                File.Delete(ini);
                 var rect=Rect(strip.Handle);
                 int prefix=app.ReadPrefix(strip.Handle,rect,rect.Left+440);
                 Check(prefix==440 && app.prefixButtons.Count==3 && app.prefixButtons[1]==searchBox.Handle,"Order Start, full search, Task View by position");
@@ -140,6 +175,9 @@ partial class Island {
                 app.SyncPrefixMasks();
                 searchBox.Left=48;viewButton.Left=392;startButton.Left=0;
                 Pump(30);
+                app.listParent=zero;
+                app.AlignGroup();Pump(45);
+                Check(startButton.Left==210 && searchBox.Right<=0,"Repin Start and search after Explorer reorder");
                 var probe=CreateRectRgn(0,0,0,0);
                 try{
                     Check(GetWindowRgn(searchBox.Handle,probe)==1 && GetWindowRgn(viewButton.Handle,probe)==1,"Start cannot expose repositioned controls");
@@ -192,8 +230,8 @@ partial class Island {
                 var hit=app.quick.PointToScreen(new Point(20,20));
                 app.focus=sim.Handle;
                 Check(app.QuickUnderShell(hit),"Quick button hit through Start surface");
-                ClickTest(app.quick,20,20);ClickTest(app.quick,app.quick.Width-20,20);Pump(50);
-                Check(app.quick.vpnPresses==1 && app.quick.zapPresses==1,"Exactly one action per quick button");
+                ClickTest(app.quick,20,20);ClickTest(app.quick,app.quick.Width/2,20);ClickTest(app.quick,app.quick.Width-20,20);Pump(50);
+                Check(app.quick.vpnPresses==1 && app.quick.zapPresses==1 && app.quick.toolPresses==1,"Exactly one action per quick button");
                 app.shellOpen=false;app.fullScreen=true;
                 app.PlaceQuick(bar,area.Left+450);
                 Check(!app.quick.Visible,"Hide on return to game");
@@ -258,6 +296,13 @@ partial class Island {
                 Snap(p,"expanded");
                 ClickTest(p,94,93);ClickTest(p,259,93);
                 Check(!p.shuffle && !p.repeatOne,"Disable modes independently");
+                p.TestQueue(new[]{"Север.wav","Утро.wav","Прогулка.wav","Тишина.wav","Рассвет.wav","Дождь.wav","Полдень.wav","Закат.wav"});
+                ClickTest(p,177,159);Pump(50);
+                Check(p.Height==325,"Expand local queue");
+                ClickTest(p,341,310);Pump(30);Check(p.TestOffset==3,"Scroll to last track");
+                p.compact=true;p.Apply();Snap(p,"queue");
+                ClickTest(p,177,73);Check(p.Height==84,"Fold queue in compact mode");
+                p.compact=false;p.TestQueue(new string[0]);
                 using(var b=new Bitmap(140,90))
                 using(var buf=new MemoryStream()){
                     using(var g=Graphics.FromImage(b))g.Clear(Color.Coral);
@@ -335,7 +380,7 @@ partial class Island {
                     bool inert=true;
                     for(int x=245;x<786;x+=6)inert &= find.Invoke(form,new object[]{new Point(x,135)})==null;
                     Check(inert,"Taskbar preview has no actions");
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.19")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.30")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
                     app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){

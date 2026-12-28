@@ -111,7 +111,7 @@ partial class Island {
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         bool failed=false;
         foreach(Action action in new Action[]{
-            delegate{ClearOptions(exe);},
+            delegate{ClearBadges();SetSearchIcon(false);ClearOptions(exe);},
             delegate{ClearCache(Path.Combine(local,NameApp));},
             delegate{ClearUpdates(exe);},
             delegate{

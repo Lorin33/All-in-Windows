@@ -39,7 +39,7 @@ partial class Island {
             k.SetValue("ShowVPN",showVPN?1:0);k.SetValue("ShowZapret",showZap?1:0);
             k.SetValue("DesktopFolders",folderMode?1:0);k.SetValue("GridColumns",cols);k.SetValue("GridAccent",folderColor);
         }
-        if(!folderMode)DisableFolders();
+        if(!folderMode)DisableFolders();else RefreshBadges();
         CheckStatus();Tick();
     }
     static bool ValidFile(string file,bool vpn){
@@ -124,6 +124,15 @@ partial class Island {
         if(vpn)QuickVpn();
         else ToggleZap();
     }
+    static void DrawHammer(Graphics g,int x,int y,int size,Color ink){
+        var state=g.Save();
+        g.TranslateTransform(x,y);g.ScaleTransform(size/24f,size/24f);g.RotateTransform(42);
+        using(var b=new SolidBrush(ink)){
+            g.FillRectangle(b,-2,-2,4,14);
+            Fill(g,new Rectangle(-10,-10,20,9),2,ink);
+        }
+        g.Restore(state);
+    }
     sealed class QuickLinks:Form {
         readonly Island app;
         readonly ToolTip tip=new ToolTip{ShowAlways=true,InitialDelay=350};
@@ -156,14 +165,14 @@ partial class Island {
         public void RefreshState(){
             string a=app.showVPN?"VPN  ·  "+(!app.happReady?"Настроить":new[]{"Подключить","Вкл. / выкл.","Открыть","Серверы"}[app.vpnMode])+(app.vpnRunning?"  ·  Ядро запущено":""):"";
             string b=app.showZap?"Zapret  ·  "+(!app.zapReady?"Настроить":app.zapRunning?"Выключить":Path.GetFileName(app.zap)):"";
-            string s=(a+"\n"+b).Trim()+"\nПравая кнопка — настройки";
+            string s=(a+"\n"+b).Trim()+"\nКиянка — открыть WinTool\nПравая кнопка — настройки";
             double next=app.zapRunning?1:0;
             if(desc==null)latch=target=next;
             else if(target!=next){initial=latch;target=next;time.Restart();animate.Start();}
             if(s==desc)return;
             desc=s;tip.SetToolTip(this,s);AccessibleName=s;Invalidate();
         }
-        int Count{get{return (app.showVPN?1:0)+(app.showZap?1:0);}}
+        int Count{get{return 1+(app.showVPN?1:0)+(app.showZap?1:0);}}
         public int RequiredWidth(int d){return Count==0?0:Count*(d+14+Math.Max(0,app.iconScale-100)*d/125)+8;}
         public void Place(Rectangle bar,int right){
             int d=bar.Height,w=RequiredWidth(d);
@@ -187,15 +196,27 @@ partial class Island {
                 if(!Visible)Show();Invalidate();
             }
         }
-        int Slot(int x){return Count==2 && x>=Width/2?1:0;}
+        int Slot(int x){return Math.Min(Count-1,Math.Max(0,x)*Count/Math.Max(1,Width));}
         protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);int i=Slot(e.X);if(i!=hover){hover=i;Invalidate();}}
         protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=-1;Invalidate();}
 #if WINTOOL_TEST
-        public int vpnPresses,zapPresses;
+        public int vpnPresses,zapPresses,toolPresses;
 #endif
         public void Press(int x,bool settings){
             if(!Visible || app.paused || app.fullScreen || x<0 || x>=Width || Count==0)return;
-            bool vpn=app.showVPN && Slot(x)==0;
+            int slot=Slot(x);
+            if(slot==Count-1){
+                BeginInvoke((Action)delegate{
+                    if(IsDisposed || app.paused)return;
+#if WINTOOL_TEST
+                    toolPresses++;
+#else
+                    app.Settings();
+#endif
+                });
+                return;
+            }
+            bool vpn=app.showVPN && slot==0;
             if(!settings && sinceClick.IsRunning && sinceClick.ElapsedMilliseconds<350 && vpn==lastVpn)return;
             lastVpn=vpn;sinceClick.Restart();
             // Resolve the slot before Start dismisses and the game takes focus.
@@ -213,12 +234,13 @@ partial class Island {
             Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;int d=Height;
             var ink=BackColor.GetBrightness()>.65?C(0x182337):Color.White;
             Outline(g,this,d,C(0x46505f));
-            if(Count==2)using(var pen=new Pen(Color.FromArgb(65,ink)))g.DrawLine(pen,Width/2,d/4,Width/2,3*d/4);
+            using(var pen=new Pen(Color.FromArgb(65,ink)))for(int j=1;j<Count;j++)g.DrawLine(pen,j*Width/Count,d/4,j*Width/Count,3*d/4);
             for(int i=0;i<Count;i++){
                 bool vpn=app.showVPN && i==0,live=vpn?app.vpnRunning:app.zapRunning;
                 int w=Width/Count,x=i*w;
                 if(i==hover)Fill(g,new Rectangle(x+3,4,w-6,d-8),d/2,Color.FromArgb(36,ink));
                 var accent=ink==Color.White?C(0x73ffcf):C(0x00634b);
+                if(i==Count-1){DrawHammer(g,x+w/2,d/2,Math.Min(d-5,d*app.iconScale/155),ink);continue;}
                 if(vpn){
                     using(var f=new Font("Segoe UI",Math.Max(9,d*.36f*app.iconScale/100f),FontStyle.Bold,GraphicsUnit.Pixel))
                         TextRenderer.DrawText(g,"VPN",f,new Rectangle(x,0,w,d-3),ink,TextFormatFlags.NoPadding|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
@@ -233,6 +255,267 @@ partial class Island {
             view=Child(worker,"SHELLDLL_DefView");if(view!=zero)break;
         }
         return view==zero?zero:Child(view,"SysListView32");
+    }
+    static void FolderArt(Graphics g,int x,int y,int size,Color ink){
+        var state=g.Save();
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.TranslateTransform(x-size*.5f,y-size*.355f);
+        g.ScaleTransform(size/42f,size/42f);
+        using(var path=new GraphicsPath())
+        using(var paint=new SolidBrush(ink)){
+            path.AddArc(0,0,3,3,180,90);
+            path.AddLine(16,0,22,6);
+            path.AddArc(39,6,3,3,270,90);
+            path.AddArc(39,27,3,3,0,90);
+            path.AddArc(0,27,3,3,90,90);
+            path.CloseFigure();g.FillPath(paint,path);
+        }
+        g.Restore(state);
+    }
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
+    static extern void SHChangeNotify(int change,uint flags,[MarshalAs(UnmanagedType.LPWStr)] string path,IntPtr other);
+    static string IconRoot{
+        get{
+#if WINTOOL_TEST
+            return Path.Combine(Directory.GetCurrentDirectory(),"TestIcons");
+#else
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"WinTool\FolderIcons");
+#endif
+        }
+    }
+    static string FolderIcon(int color,int scale){
+        string path=Path.Combine(IconRoot,String.Format("folder-solid-{0}-{1}.ico",color,scale));
+        if(File.Exists(path))return path;
+        Directory.CreateDirectory(IconRoot);
+        var images=new List<byte[]>();
+        int[] sizes={16,24,32,48,64,96,128,256};
+        foreach(int n in sizes){
+            using(var bitmap=new Bitmap(n,n))
+            using(var g=Graphics.FromImage(bitmap))
+            using(var ms=new MemoryStream()){
+                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                int w=(int)Math.Round(n*(.38+.0032*scale));
+                FolderArt(g,n/2,n/2,w,accents[color]);
+                bitmap.Save(ms,System.Drawing.Imaging.ImageFormat.Png);images.Add(ms.ToArray());
+            }
+        }
+        using(var file=new BinaryWriter(new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))){
+            file.Write((short)0);file.Write((short)1);file.Write((short)sizes.Length);
+            int pos=6+16*sizes.Length;
+            for(int i=0;i<sizes.Length;i++){
+                int n=sizes[i]%256;
+                file.Write((byte)n);file.Write((byte)n);file.Write((short)0);
+                file.Write((short)1);file.Write((short)32);file.Write(images[i].Length);file.Write(pos);
+                pos+=images[i].Length;
+            }
+            foreach(var bytes in images)file.Write(bytes);
+        }
+        return path;
+    }
+    static string FolderConfig(string icon,bool wasReadOnly){
+        return "[.ShellClassInfo]\r\nIconResource="+icon+",0\r\n;WinTool.Folder.v1="+(wasReadOnly?"1":"0")+"\r\n";
+    }
+    static bool ConfigureFolder(string dir,string icon){
+        if(!PlainDirectory(dir))return false;
+        string ini=Path.Combine(dir,"desktop.ini");
+        var attributes=File.GetAttributes(dir);
+        bool readOnly=(attributes&FileAttributes.ReadOnly)!=0;
+        if(File.Exists(ini)){
+            var info=new FileInfo(ini);
+            if(info.Length>4096 || (info.Attributes&FileAttributes.ReparsePoint)!=0)return false;
+            string data=File.ReadAllText(ini);
+            string start="[.ShellClassInfo]\r\nIconResource="+IconRoot+@"\folder-";
+            if(!data.StartsWith(start,StringComparison.Ordinal))return false;
+            int end=data.IndexOf(",0\r\n",start.Length,StringComparison.Ordinal);
+            if(end<0)return false;
+            string old=data.Substring(data.IndexOf("IconResource=",StringComparison.Ordinal)+13);
+            old=old.Substring(0,old.IndexOf(",0\r\n",StringComparison.Ordinal));
+            readOnly=data==FolderConfig(old,true);
+            if(!readOnly && data!=FolderConfig(old,false))return false;
+            if(old==icon)return false;
+            File.Delete(ini);
+        }else if(icon==null)return false;
+        if(icon!=null){
+            using(var file=new FileStream(ini,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            using(var writer=new StreamWriter(file,System.Text.Encoding.Unicode))writer.Write(FolderConfig(icon,readOnly));
+            File.SetAttributes(ini,FileAttributes.Hidden|FileAttributes.System);
+            File.SetAttributes(dir,attributes|FileAttributes.ReadOnly);
+        }else if(!readOnly)File.SetAttributes(dir,attributes&~FileAttributes.ReadOnly);
+        SHChangeNotify(0x2000,0x2005,dir,zero);
+        return true;
+    }
+    static string UserDesktop{
+        get{
+#if WINTOOL_TEST
+            return Path.Combine(Directory.GetCurrentDirectory(),"TestDesk");
+#else
+            return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+#endif
+        }
+    }
+    static void ClearBadges(){
+        try{
+            foreach(string path in Directory.GetDirectories(UserDesktop)){
+                try{ConfigureFolder(path,null);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    [ComImport,Guid("F676C15D-596A-4CE2-8234-33996F445DB1"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IThumbnailCache{
+        [PreserveSig] int GetThumbnail(IntPtr item,uint size,uint flags,out IntPtr bitmap,out uint result,IntPtr id);
+    }
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
+    static extern int SHCreateItemFromParsingName(string path,IntPtr ctx,ref Guid id,out IntPtr item);
+    static void RefreshThumbnail(string dir){
+        // Discard cached folder previews. WTS_E_FAILEDEXTRACTION is expected
+        // when a custom icon replaces a thumbnail. Explorer then uses the ICO.
+        Guid iid=new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");
+        IntPtr item;
+        if(SHCreateItemFromParsingName(dir,zero,ref iid,out item)!=0 || item==zero)return;
+        IThumbnailCache cache=null;
+        try{
+            cache=(IThumbnailCache)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("50EF4544-AC9F-4A8E-B21B-8A26180DB13F")));
+            foreach(uint size in new uint[]{256,96,48}){
+                IntPtr bitmap;uint result;
+                if(cache.GetThumbnail(item,size,4,out bitmap,out result,zero)>=0 && bitmap!=zero)Marshal.Release(bitmap);
+            }
+        }catch(COMException){}
+        finally{
+            Marshal.Release(item);
+            if(cache!=null)Marshal.ReleaseComObject(cache);
+        }
+    }
+    int folderRefreshId;
+    void ScheduleFolderRefresh(){
+#if !WINTOOL_TEST
+        int id=System.Threading.Interlocked.Increment(ref folderRefreshId);
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate{
+            for(int pass=0;pass<2;pass++){
+                System.Threading.Thread.Sleep(pass==0?180:950);
+                if(id!=System.Threading.Volatile.Read(ref folderRefreshId))return;
+                try{
+                    foreach(var dir in Directory.GetDirectories(UserDesktop)){
+                        if(id!=System.Threading.Volatile.Read(ref folderRefreshId))return;
+                        try{
+                            string ini=Path.Combine(dir,"desktop.ini");
+                            if(!PlainDirectory(dir) || !File.Exists(ini))continue;
+                            var info=new FileInfo(ini);
+                            if(info.Length>4096 || (info.Attributes&FileAttributes.ReparsePoint)!=0 ||
+                               !File.ReadAllText(ini).StartsWith("[.ShellClassInfo]\r\nIconResource="+IconRoot+@"\folder-",StringComparison.Ordinal))continue;
+                            RefreshThumbnail(dir);
+                            // Deliver attributes before requesting a fresh icon. Let Explorer
+                            // finish each notification before refreshing the desktop view.
+                            SHChangeNotify(0x800,0x1005,dir,zero);
+                            SHChangeNotify(0x2000,0x1005,dir,zero);
+                        }catch(IOException){}catch(UnauthorizedAccessException){}
+                    }
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        });
+#endif
+    }
+    // Explorer caches a folder's previous ICO independently of desktop.ini.
+    // Tint only the silhouette; Explorer still handles all desktop interaction.
+    sealed class FolderTint:NativeWindow,IDisposable{
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h,uint key,byte alpha,uint flags);
+        [DllImport("user32.dll")] static extern bool ValidateRect(IntPtr h,IntPtr rect);
+        [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr h,IntPtr rect,bool erase);
+        Rectangle last;
+        Color ink;
+        public FolderTint(IntPtr list){
+            CreateHandle(new CreateParams{Parent=list,Style=0x40000000,ExStyle=0x08080020,Caption="WinTool.FolderTint"});
+            SetLayeredWindowAttributes(Handle,0,255,2);
+        }
+        public void Place(Rectangle box,Color color){
+            if(last==box && ink==color)return;
+            ink=color;
+            if(last!=box){
+                last=box;
+                using(var path=new GraphicsPath()){
+                    int w=box.Width,h=box.Height,tab=Math.Max(2,h/5);
+                    path.AddPolygon(new[]{new Point(0,0),new Point(w*38/100,0),new Point(w*52/100,tab),new Point(w,tab),new Point(w,h),new Point(0,h)});
+                    using(var region=new Region(path))
+                    using(var g=Graphics.FromHwnd(Handle)){
+                        var mask=region.GetHrgn(g);
+                        if(mask!=zero && SetWindowRgn(Handle,mask,false)==0)DeleteObject(mask);
+                    }
+                }
+                SetWindowPos(Handle,zero,box.X,box.Y,box.Width,box.Height,0x50);
+            }
+            InvalidateRect(Handle,zero,false);
+        }
+        protected override void WndProc(ref Message m){
+            if(m.Msg==0x84){m.Result=new IntPtr(-1);return;}
+            if(m.Msg==0x14){m.Result=new IntPtr(1);return;}
+            if(m.Msg==15){
+                ValidateRect(Handle,zero);
+                using(var g=Graphics.FromHwnd(Handle))g.Clear(ink);
+                return;
+            }
+            base.WndProc(ref m);
+        }
+        public void Dispose(){if(Handle!=zero)DestroyHandle();}
+    }
+    readonly Dictionary<string,FolderTint> tints=new Dictionary<string,FolderTint>();
+    void ClearTints(){
+        if(tints==null)return;
+        foreach(var item in tints.Values)item.Dispose();
+        tints.Clear();
+    }
+    void TintFolders(){
+        if(tints==null || desktop==zero || !IsWindowVisible(desktop) || paused || !folderMode){ClearTints();return;}
+        var bounds=Rect(desktop);
+        int icon=48;
+        try{
+            object value=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Bags\1\Desktop","IconSize",48);
+            if(value is int)icon=Math.Max(16,Math.Min(256,(int)value));
+        }catch(Exception){}
+        var keep=new HashSet<string>();
+        foreach(var spot in spots){
+            if(!String.Equals(Path.GetDirectoryName(spot.path),UserDesktop,StringComparison.OrdinalIgnoreCase))continue;
+            try{
+                var file=new FileInfo(Path.Combine(spot.path,"desktop.ini"));
+                if(!file.Exists || file.Length>4096 || (file.Attributes&FileAttributes.ReparsePoint)!=0 ||
+                   !File.ReadAllText(file.FullName).StartsWith("[.ShellClassInfo]\r\nIconResource="+IconRoot+@"\folder-",StringComparison.Ordinal))continue;
+                int side=Math.Min(icon,Math.Min(spot.bounds.Width-2,spot.bounds.Height-12));
+                if(side<12)continue;
+                int w=(int)Math.Round(side*(.38+.0032*folderScale)),h=(int)Math.Round(w*30.0/42);
+                var box=new Rectangle(spot.bounds.Left-bounds.Left+(spot.bounds.Width-w)/2,spot.bounds.Top-bounds.Top+1+(side-h)/2,w,h);
+                FolderTint tint;
+                if(!tints.TryGetValue(spot.path,out tint) || !IsWindow(tint.Handle))
+                    tints[spot.path]=tint=new FolderTint(desktop);
+                tint.Place(box,accents[folderColor]);keep.Add(spot.path);
+            }catch(IOException){}catch(UnauthorizedAccessException){}catch(System.ComponentModel.Win32Exception){}
+        }
+        foreach(var path in new List<string>(tints.Keys))if(!keep.Contains(path)){tints[path].Dispose();tints.Remove(path);}
+    }
+    void ChooseFolderColor(int color){
+        folderColor=color;
+        using(var key=Registry.CurrentUser.CreateSubKey(prefs))key.SetValue("GridAccent",color);
+        if(!folderMode || paused)return;
+        // Apply immediately even when Explorer has not supplied its accessibility list yet.
+        try{
+            string root=UserDesktop,icon=FolderIcon(color,folderScale);
+            foreach(string path in Directory.GetDirectories(root)){
+                try{
+                    if((File.GetAttributes(path)&(FileAttributes.Hidden|FileAttributes.System|FileAttributes.ReparsePoint))==0)
+                        ConfigureFolder(path,icon);
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+            TintFolders();ScheduleFolderRefresh();
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    void RefreshBadges(){
+        if(!folderMode || paused || spots==null)return;
+        bool changedIcon=false;
+        foreach(var spot in spots){
+            if(!String.Equals(Path.GetDirectoryName(spot.path),UserDesktop,StringComparison.OrdinalIgnoreCase))continue;
+            try{
+                changedIcon|=ConfigureFolder(spot.path,FolderIcon(folderColor,folderScale));
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        TintFolders();
+        if(changedIcon)ScheduleFolderRefresh();
     }
     sealed class LinkSpot{public Rectangle bounds;public string path;}
     static List<LinkSpot> FolderLocations(IntPtr list){
@@ -310,7 +593,7 @@ partial class Island {
                 readingDesktop=false;
                 if(list!=desktop || generation!=folderGeneration || paused || !folderMode)return;
                 if(found==null)return;
-                spots=found;scan.Restart();
+                spots=found;scan.Restart();RefreshBadges();
             });}catch(InvalidOperationException){}
         });
     }
@@ -334,7 +617,7 @@ partial class Island {
         bool shell=quickRelease!=0 || chipDown || (shellOpen && quick.Visible) ||
             (chip.Visible && groupTray && (shellOpen || NeedsChip(cursor)));
         if(folderMode && (desktop==zero || !IsWindow(desktop))){
-            desktop=DesktopList();scan.Reset();spots.Clear();firstPath=pendingPath=null;
+            ClearTints();desktop=DesktopList();scan.Reset();spots.Clear();firstPath=pendingPath=null;
         }
         // Keep listening across popup deactivation, including the first click back on the desktop.
         bool watch=folderMode && desktop!=zero && (!fullScreen || folder!=null || WindowFromPoint(cursor)==desktop);
@@ -343,7 +626,7 @@ partial class Island {
         }else if(mouseHook!=zero)DropHook();
         if(pendingPath!=null && unchecked((uint)Environment.TickCount-firstTime)>2000)pendingPath=firstPath=null;
         if(!watch || readingDesktop)return;
-        if(!scan.IsRunning || (scan.ElapsedMilliseconds>1300 && WindowFromPoint(cursor)==desktop))
+        if(!scan.IsRunning || (scan.ElapsedMilliseconds>500 && WindowFromPoint(cursor)==desktop || scan.ElapsedMilliseconds>4000))
             RefreshFolders();
     }
     void DropHook(){
@@ -352,7 +635,8 @@ partial class Island {
         firstPath=pendingPath=null;
     }
     void DisableFolders(){
-        DropHook();folderGeneration++;scan.Reset();spots.Clear();
+        System.Threading.Interlocked.Increment(ref folderRefreshId);
+        ClearTints();ClearBadges();DropHook();folderGeneration++;scan.Reset();spots.Clear();
         if(folder!=null && !folder.IsDisposed)folder.Close();
     }
     IntPtr FolderClick(int code,IntPtr msg,IntPtr data){

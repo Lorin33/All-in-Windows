@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyCompany("Lorin")]
 [assembly:System.Reflection.AssemblyProduct("WinTool")]
 [assembly:System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly:System.Reflection.AssemblyVersion("1.10.19.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.10.19.0")]
+[assembly:System.Reflection.AssemblyVersion("1.10.30.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.10.30.0")]
 
 partial class Island : Form {
     static IntPtr zero=IntPtr.Zero;
@@ -630,7 +630,7 @@ partial class Island : Form {
         StartPosition=FormStartPosition.Manual;BackColor=colors[tint];Opacity=alpha/100.0;
         var menu=new ContextMenuStrip();
         pause=new ToolStripMenuItem("Пауза"){CheckOnClick=true};
-        pause.CheckedChanged+=delegate{paused=pause.Checked;if(paused)Restore();else Tick();};
+        pause.CheckedChanged+=delegate{paused=pause.Checked;if(paused){Restore();SetSearchIcon(false);}else{searchCheck.Reset();Tick();}};
         music=new Music(this);monitor=new PerfIsland(this);monitor.AddMenu(menu);
         menu.Items.Add("Музыкальный плеер",null,delegate{Go(5);});
         InitExtras();menu.Items.Add("VPN",null,delegate{Go(2);});menu.Items.Add("Zapret",null,delegate{Go(3);});
@@ -789,6 +789,59 @@ partial class Island : Form {
         var p=Rect(parent);
         if(x<p.Right && (x>=p.Left || x+bounds.Width<=p.Left))SetWindowPos(h,zero,x-p.Left,bounds.Top-p.Top,0,0,0x4015);
     }
+#if WINTOOL_TEST
+    static readonly string searchSettings=prefs+@"\SearchTest";
+#else
+    const string searchSettings=@"Software\Microsoft\Windows\CurrentVersion\Search";
+#endif
+    const string searchMode="SearchboxTaskbarMode", savedSearch="OriginalSearchMode";
+    static void SetSearchIcon(bool enable){
+        try{
+            using(var settings=Registry.CurrentUser.CreateSubKey(searchSettings))
+            using(var saved=Registry.CurrentUser.CreateSubKey(prefs)){
+                object old=settings.GetValue(searchMode),backup=saved.GetValue(savedSearch);
+                if(enable){
+                    if(old!=null && !(old is int))return;
+                    if(backup==null)saved.SetValue(savedSearch,old??-1);
+                    if(Object.Equals(old,1))return;
+                    settings.SetValue(searchMode,1,RegistryValueKind.DWord);
+                }else{
+                    if(!(backup is int))return;
+                    if(Object.Equals(old,backup)){saved.DeleteValue(savedSearch,false);return;}
+                    if((int)backup==-1)settings.DeleteValue(searchMode,false);
+                    else settings.SetValue(searchMode,backup,RegistryValueKind.DWord);
+                    saved.DeleteValue(savedSearch,false);
+                }
+            }
+#if !WINTOOL_TEST
+            var bar=Child(zero,"Shell_TrayWnd");
+            if(bar!=zero){
+                IntPtr result,topic=Marshal.StringToHGlobalUni("TraySettings");
+                try{NotifySearch(bar,0x1a,zero,topic,2,350,out result);}
+                finally{Marshal.FreeHGlobal(topic);}
+            }
+#endif
+        }catch(UnauthorizedAccessException){}catch(System.IO.IOException){}catch(System.Security.SecurityException){}
+    }
+    [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",ExactSpelling=true)]
+    static extern IntPtr NotifySearch(IntPtr h,uint msg,IntPtr w,IntPtr l,uint flags,uint timeout,out IntPtr result);
+    readonly System.Diagnostics.Stopwatch searchCheck=new System.Diagnostics.Stopwatch();
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    bool holdingGroup;
+    int settleGroup;
+    bool HoldLayout(){
+        if(pinnedList==zero || !IsWindow(pinnedList) || !IsWindowVisible(current) || Rect(current).Width!=barWidth){
+            holdingGroup=false;settleGroup=0;return false;
+        }
+        if(GetAsyncKeyState(SystemInformation.MouseButtonsSwapped?2:1)<0){
+            if(!holdingGroup && Rect(current).Contains(Control.MousePosition))holdingGroup=true;
+        }else if(holdingGroup){
+            holdingGroup=false;settleGroup=4;spanAge.Reset();cycle=8;
+        }
+        if(holdingGroup)return true;
+        if(settleGroup<=0)return false;
+        settleGroup--;return true;
+    }
     void Pulse(object sender,EventArgs e){
         if(updating)return;
         if(stop.WaitOne(0)){Quit();return;}
@@ -797,6 +850,8 @@ partial class Island : Form {
         ExtrasTick();
         if(open.WaitOne(0))Settings();
         if(paused)return;
+        if(!searchCheck.IsRunning || searchCheck.ElapsedMilliseconds>=1500){SetSearchIcon(true);searchCheck.Restart();}
+        if(HoldLayout()){AlignGroup();return;}
         if(folded || trayFocused || cycle==0)CheckTrayFocus();
         if(shellOpen || locationHook==zero || cycle==0)AlignGroup();
         IntPtr active=GetForegroundWindow();
@@ -838,7 +893,7 @@ partial class Island : Form {
     void PrepareExit(){
         if(exiting)return;
         exiting=true;paused=true;timer.Stop();tween.Stop();
-        Restore();
+        try{Restore();}finally{SetSearchIcon(false);}
     }
     public void Quit(){
         PrepareExit();
@@ -988,16 +1043,14 @@ partial class Island : Form {
             return;
         }
         bool nativeStrip=parent.Left-r.Left>originalWidth+4 && collapsed.Count==0;
-        if(nativeStrip && shellOpen && pinnedPrefix.Count>0){
-            // Do not restore the stock layout during Explorer's transient rebuild.
-            AlignGroup();return;
+        if(nativeStrip && pinnedPrefix.Count>0 && pinnedList==list && barWidth==r.Width){
+            // During a reorder the rebar can momentarily move to the right.
+            // Keep the established prefix instead of restoring Explorer's origin.
+            AlignGroup();
+            if(prefixButtons.Count==0)return;
+            nativeStrip=false;
         }
-        if(nativeStrip){
-            if(pinnedPrefix.Count>0){
-                pinnedPrefix.Clear();pinnedList=zero;RestoreButtons();FlushShell(bar);
-            }
-            prefixButtons.Clear();prefix=0;
-        }
+        if(nativeStrip){prefixButtons.Clear();prefix=0;}
         int total=prefix+width;
         if(total!=lastTotal && lastTotal>0 && pendingTotal!=total){pendingTotal=total;return;}
         pendingTotal=0;lastTotal=total;

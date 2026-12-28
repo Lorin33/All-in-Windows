@@ -95,7 +95,7 @@ si.Property(2)="Installation Database"
 si.Property(3)="WinTool " & version
 si.Property(4)="Lorin"
 si.Property(7)="Intel;1033"
-si.Property(9)="{87CF5740-A94C-4745-8D6D-F5175273F011}"
+si.Property(9)="{4EA43A5A-DFFB-4C5C-A9BC-5F410BAD415D}"
 si.Property(14)=200
 si.Property(15)=10
 si.Persist

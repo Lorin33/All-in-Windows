@@ -35,7 +35,7 @@ partial class Island {
         }
         void ResetOrder(){
             order=TrackOrder(tracks.Length,current,shuffle,random);
-            cursor=shuffle?0:current;
+            cursor=shuffle?0:current;FollowTrack();
         }
         public bool Available(int id){return !Remote || (id==6?bridge.Current.canShuffle:bridge.Current.canRepeat);}
         bool Active(int id){
@@ -194,7 +194,7 @@ partial class Island {
                 cursor=(cursor+delta+order.Length)%order.Length;
                 current=order[cursor];
             }
-            error="";ready=false;
+            FollowTrack();error="";ready=false;
             try{audio.Close();audio.Open(new Uri(tracks[current]));audio.Volume=volume/100.0;audio.Play();playing=true;}
             catch{error="Проверьте файл";playing=false;}Invalidate();
         }
@@ -209,10 +209,58 @@ partial class Island {
             }
         }
         int U(int n){return (int)Math.Round(n*scale/100.0);}
+        bool queueOpen;
+        int offset,queuePress=-1;
+        bool HasQueue{get{return !Remote && tracks.Length>0;}}
+        int Rows{get{return Math.Min(5,tracks.Length);}}
+        int QueueTop{get{return HeightAt(expansion);}}
+        int QueueHeight{get{return !HasQueue?0:20+(queueOpen?Rows*29+10:0);}}
+        void ScrollQueue(int value){
+            offset=Math.Max(0,Math.Min(tracks.Length-Rows,value));Invalidate();
+        }
+        void FollowTrack(){ScrollQueue(cursor-2);}
+        int QueueHit(Point p){
+            if(!HasQueue || p.Y<QueueTop || p.X<0 || p.X>=360)return -1;
+            int y=p.Y-QueueTop;
+            if(y<20)return 0;
+            if(!queueOpen || y>=20+Rows*29)return -1;
+            if(p.X>=332 && tracks.Length>Rows)return -2;
+            return 1+offset+(y-20)/29;
+        }
+        void ScrollBar(int y){
+            double t=(y-QueueTop-20.0)/(Rows*29);
+            ScrollQueue((int)Math.Round((tracks.Length-Rows)*t));
+        }
+        void PaintQueue(Graphics g,Color ink){
+            int y=QueueTop;
+            var muted=C(0xb7c5d6);
+            Fill(g,new Rectangle(145,y+7,53,4),2,ink);
+            Txt(g,queueOpen?"\uE70E":"\uE70D",new Rectangle(201,y,20,18),11,ink,false,1,"Segoe MDL2 Assets");
+            if(!queueOpen)return;
+            y+=20;
+            for(int i=0;i<Rows;i++){
+                int n=offset+i,top=y+29*i;
+                var row=new Rectangle(12,top,318,27);
+                if(n==cursor || row.Contains(hover))Fill(g,row,12,Color.FromArgb(n==cursor?42:19,ink));
+                Txt(g,(n+1).ToString(),new Rectangle(14,top,38,27),12,n==cursor?ink:muted,false,1);
+                Txt(g,Path.GetFileNameWithoutExtension(tracks[order[n]]),new Rectangle(55,top,266,27),13,n==cursor?ink:Color.White,n==cursor);
+            }
+            if(tracks.Length>Rows){
+                int length=Rows*29-4,thumb=Math.Max(19,length*Rows/tracks.Length);
+                Fill(g,new Rectangle(339,y+1,4,length),2,Color.FromArgb(38,ink));
+                Fill(g,new Rectangle(339,y+1+(length-thumb)*offset/(tracks.Length-Rows),4,thumb),2,ink);
+            }
+        }
+#if WINTOOL_TEST
+        public void TestQueue(string[] list){
+            tracks=list;current=0;ResetOrder();queueOpen=false;Apply();
+        }
+        public int TestOffset{get{return offset;}}
+#endif
         int HeightAt(double t){return 64+(int)Math.Round(86*t);}
         void SizeToContent(){
             var area=Screen.FromPoint(anchor).WorkingArea;
-            var size=new Size(U(360),U(HeightAt(expansion)));
+            var size=new Size(U(360),U(HeightAt(expansion)+QueueHeight));
             anchor=new Point(Math.Max(area.Left,Math.Min(anchor.X,area.Right-size.Width)),Math.Max(area.Top,Math.Min(anchor.Y,area.Bottom-size.Height)));
             Bounds=new Rectangle(anchor,size);
             ShapeIsland(this,U(44));
@@ -286,7 +334,7 @@ partial class Island {
             string title=!Remote?Title:live.title!=""?live.title:live.id==""?"Ожидание музыки":live.source;
             int width=122+(int)(85*Math.Max(0,3*t-2));
             Txt(g,title,new Rectangle(64,9,width,25),15,Color.White,true);
-            string sub=tracks.Length==0?"Открыть файлы":(current+1)+" / "+tracks.Length+"   ·   "+Path.GetExtension(tracks[current]).TrimStart('.').ToUpperInvariant();
+            string sub=tracks.Length==0?"Открыть файлы":(cursor+1)+" / "+tracks.Length+"   ·   "+Path.GetExtension(tracks[current]).TrimStart('.').ToUpperInvariant();
             if(Remote)sub=live.message!=""?live.message:live.id==""?sources[source]:live.artist==""?live.source:live.artist+"  ·  "+live.source;
             Txt(g,sub,new Rectangle(64,32,width,19),12,C(0xb7c5d6));
             if(t>.55)Txt(g,"\uE713",Btn(4,t),16,Color.FromArgb((int)(255*(t-.55)/.45),C(0xd0d8e6)),false,1,"Segoe MDL2 Assets");
@@ -322,6 +370,7 @@ partial class Island {
                     Txt(g,level+" %",new Rectangle(294,113,52,26),12,ink,true,2);
                 }else Txt(g,"Громкость источника недоступна",new Rectangle(47,113,290,26),12,muted);
             }
+            if(!preview && HasQueue)PaintQueue(g,a);
             for(int i=0;i<3;i++){
                 var r=Btn(i,t);
                 if(i==1 || (!preview && r.Contains(hover)))Fill(g,r,19,i==1?a:Color.FromArgb(34,a));
@@ -343,6 +392,12 @@ partial class Island {
             Point p=Local(e.Location);pressed=-1;
             if(Btn(5,expansion).Contains(p)){pressed=5;return;}
             if(unfold.Enabled)return;
+            queuePress=QueueHit(p);
+            if(queuePress!=-1){
+                Capture=true;
+                if(queuePress==-2)ScrollBar(p.Y);
+                return;
+            }
             if(OnLevel(p)){
                 if(Level>=0){volumeId=bridge.Current.id;changingVolume=true;Capture=true;Slide(p.X);}
                 return;
@@ -356,6 +411,13 @@ partial class Island {
             if(drag && Capture){var p=Control.MousePosition;Location=new Point(p.X-grip.X,p.Y-grip.Y);return;}
             if(changingVolume && Capture){Slide(hover.X);return;}
             if(seeking && Capture)Seek(hover.X);
+            if(queuePress==-2 && Capture){ScrollBar(hover.Y);return;}
+            if(HasQueue && hover.Y>=QueueTop){
+                Cursor=Cursors.Hand;
+                string msg=QueueHit(hover)==0?(queueOpen?"Свернуть список":"Показать список"):"";
+                if(hint.GetToolTip(this)!=msg)hint.SetToolTip(this,msg);
+                Invalidate();return;
+            }
             int i=ButtonAt(hover);bool level=OnLevel(hover);
             Cursor=i>=0 || level || (!compact && Math.Abs(hover.Y-64)<8)?Cursors.Hand:Cursors.SizeAll;
             string label=level?(Remote?"Громкость приложения в микшере Windows":"Громкость плеера"):
@@ -367,6 +429,14 @@ partial class Island {
         protected override void OnMouseUp(MouseEventArgs e){
             base.OnMouseUp(e);if(e.Button!=MouseButtons.Left)return;
             Point p=Local(e.Location);int down=pressed;pressed=-1;
+            int hit=queuePress;queuePress=-1;
+            if(hit!=-1){
+                Capture=false;
+                if(hit!=QueueHit(p))return;
+                if(hit==0){queueOpen=!queueOpen;if(queueOpen)FollowTrack();SizeToContent();Invalidate();}
+                else if(hit>0 && hit<=order.Length){cursor=hit-1;MoveTrack(0);}
+                return;
+            }
             bool move=drag,seek=seeking,level=changingVolume;
             if(level)Slide(p.X);
             drag=seeking=changingVolume=false;Capture=false;
@@ -388,9 +458,9 @@ partial class Island {
         }
         protected override void OnMouseCaptureChanged(EventArgs e){
             base.OnMouseCaptureChanged(e);
-            if(!Capture && (MouseButtons & MouseButtons.Left)!=0){drag=seeking=changingVolume=false;pressed=-1;}
+            if(!Capture && (MouseButtons & MouseButtons.Left)!=0){drag=seeking=changingVolume=false;queuePress=pressed=-1;}
         }
-        protected override void OnMouseWheel(MouseEventArgs e){if(Level>=0)SetLevel(Level+Math.Sign(e.Delta)*4);}
+        protected override void OnMouseWheel(MouseEventArgs e){if(HasQueue && queueOpen && Local(e.Location).Y>=QueueTop){ScrollQueue(offset-Math.Sign(e.Delta)*2);return;}if(Level>=0)SetLevel(Level+Math.Sign(e.Delta)*4);}
         protected override void Dispose(bool disposing){if(disposing){if(cover!=null)cover.Dispose();bridge.Dispose();unfold.Dispose();tick.Dispose();hint.Dispose();audio.Close();}base.Dispose(disposing);}
     }
 }
