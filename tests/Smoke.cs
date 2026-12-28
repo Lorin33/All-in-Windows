@@ -1,0 +1,274 @@
+#if WINTOOL_TEST
+using System;
+using System.IO;
+using System.Drawing;
+using System.Diagnostics;
+using System.Windows.Forms;
+using System.Threading;
+using System.Reflection;
+using Microsoft.Win32;
+
+partial class Island {
+    static void Pump(int ms){
+        var watch=Stopwatch.StartNew();
+        while(watch.ElapsedMilliseconds<ms){Application.DoEvents();Thread.Sleep(3);}
+    }
+    static void Check(bool success,string test){
+        if(!success)throw new Exception(test);
+        Console.WriteLine("OK  "+test);
+    }
+    static void Snap(Form form,string name){
+        using(var b=new Bitmap(form.Width,form.Height)){
+            form.DrawToBitmap(b,form.ClientRectangle);b.Save(name+".png");
+        }
+    }
+    static void ClickTest(Form f,int x,int y){
+        IntPtr point=new IntPtr(x+(y<<16));
+        SendMessageTimeout(f.Handle,0x201,new IntPtr(1),point,2,500,out pointResult);
+        SendMessageTimeout(f.Handle,0x202,IntPtr.Zero,point,2,500,out pointResult);
+    }
+    static IntPtr pointResult;
+    public static void SmokeTest(){
+        Check(ValidCounter(presentMon),"Embedded PresentMon SHA256");
+        var albumPath=Directory.CreateDirectory("AlbumTest").FullName;
+        foreach(var name in new[]{"10.mp3","2.flac","cover.png","1.wav"})File.WriteAllText(Path.Combine(albumPath,name),"");
+        var tracks=Music.Playlist(new[]{albumPath});
+        Check(tracks.Length==3 && Path.GetFileName(tracks[1])=="2.flac","Album natural order");
+        var task=new Rectangle(0,1040,1920,40);
+        var parent=new Rectangle(392,1040,1200,40);
+        Check(GroupLeft(task,parent,392,500,165,true)==514 && GroupLeft(task,parent,392,500,165,false)==165,"Wide search and left alignment");
+        var exePath=Application.ExecutablePath;
+        var testAsset=new ReleaseFile{size=new FileInfo(exePath).Length,digest="invalid"};
+        Check(!VerifyRelease(exePath,testAsset,RunningVersion),"Reject corrupt digest");
+        using(var sha=System.Security.Cryptography.SHA256.Create())
+        using(var input=File.OpenRead(exePath))testAsset.digest="sha256:"+BitConverter.ToString(sha.ComputeHash(input)).Replace("-","");
+        Check(VerifyRelease(exePath,testAsset,RunningVersion) && !VerifyRelease(exePath,testAsset,new Version(99,0,0,0)),"Verify file hash and version");
+        if(Environment.GetEnvironmentVariable("WINTOOL_RELEASE_CHECK")=="1"){
+            var real=ReadLatest();
+            Check(ReleaseVersion(real.tag_name)!=null && real.assets.Length>0,"Live GitHub release "+real.tag_name);
+            var asset=Array.Find(real.assets,x=>x.name=="WinTool.exe");
+            string probe=Path.Combine(Directory.GetCurrentDirectory(),Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(probe);
+            string file=Path.Combine(probe,"test.exe");
+            File.Copy(exePath,file);
+            Check(FetchVerified(file+".temp",real.tag_name,asset,ReleaseVersion(real.tag_name)),"GitHub EXE verified");
+            File.Replace(file+".temp",file,file+".previous");
+            Check(VerifyRelease(file,asset,ReleaseVersion(real.tag_name)) && VerifyRelease(file+".previous",testAsset,RunningVersion),"Isolated EXE replacement with backup");
+        }
+        var samples=new FrameSamples();samples.Focus(42);
+        samples.Add("Application,ProcessID,SwapChainAddress,MsBetweenPresents");
+        samples.Add("hud,42,a,200");
+        samples.Add("other,3,b,1");
+        samples.Add("game,42,b,8.0");samples.Add("game,42,b,12.0");
+        Check(samples.Take()==100,"Dominant game swap chain");
+        samples.Add("game,42,b,10");samples.Focus(99);
+        Check(samples.Take()==0,"Reset on foreground change");
+        samples.Add("Application, ProcessID, SwapChainAddress, FrameTime");
+        samples.Add("name,with comma,99,0x0,6.25");
+        Check(samples.Take()==160,"FrameTime CSV");
+        using(var k=Registry.CurrentUser.CreateSubKey(prefs)){
+            k.SetValue("StatsVisible",1);k.SetValue("StatsSide",1);k.SetValue("StatsOpacity",100);
+            k.SetValue("StatsTarget",0);k.SetValue("PlayerVisible",1);k.SetValue("PlayerSource",0);
+            k.SetValue("PlayerTheme",2);k.SetValue("StatsTheme",1);
+        }
+        try{
+            var app=(Island)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Island));
+            app.showVPN=app.showZap=app.groupTray=app.background=app.folderMode=true;
+            app.iconScale=100;app.folderScale=100;app.cols=4;app.alpha=88;
+            app.background=false;
+            using(var sim=new Form{StartPosition=FormStartPosition.Manual,FormBorderStyle=FormBorderStyle.None,
+                  Bounds=Screen.PrimaryScreen.Bounds,Opacity=.01,ShowInTaskbar=false,TopMost=true})
+            using(app.quick=new QuickLinks(app)){
+                app.current=Child(zero,"Shell_TrayWnd");
+                sim.Show();var area=Screen.PrimaryScreen.Bounds;
+                var bar=new Rectangle(area.Left,area.Bottom-40,area.Width,40);
+                app.fullScreen=app.CoversScreen(sim.Handle);app.PlaceQuick(bar,area.Left+450);
+                Check(app.fullScreen && !app.quick.Visible,"Hide quick links over game");
+                var list=DesktopList();
+                var root=list==zero?Child(zero,"Progman"):GetAncestor(list,2);
+                app.fullScreen=app.CoversScreen(root);app.PlaceQuick(bar,area.Left+450);
+                Check(root!=zero && !app.fullScreen && app.quick.Visible,"Restore both buttons on actual desktop after game");
+                int workers=0;bool classified=true;
+                for(var worker=Child(zero,"WorkerW");worker!=zero;worker=FindWindowEx(zero,worker,"WorkerW",null)){
+                    workers++;if(app.CoversScreen(worker))classified=false;
+                }
+                Check(classified && !app.CoversScreen(Child(zero,"Progman")),"Recognize Progman and all WorkerW windows: "+workers);
+                using(var normal=new Form{StartPosition=FormStartPosition.Manual,Bounds=Screen.PrimaryScreen.WorkingArea,Opacity=.01,ShowInTaskbar=false}){
+                    normal.Show();normal.WindowState=FormWindowState.Maximized;Pump(80);
+                    app.fullScreen=app.CoversScreen(normal.Handle);app.PlaceQuick(bar,area.Left+450);
+                    Check(!app.fullScreen && app.quick.Visible,"VPN and Zapret stay visible for maximized windows");
+                    app.PlaceQuick(bar,area.Left+20);
+                    Check(app.quick.Visible && area.Contains(app.quick.Bounds),"Crowded taskbar keeps both actions");
+                    normal.Close();
+                }
+                app.fullScreen=false;app.PlaceQuick(bar,area.Left+450);Pump(45);
+                Check(app.quick.Visible && bar.Contains(app.quick.Bounds),"Restore quick links with taskbar");
+                app.shellOpen=true;
+                var hit=app.quick.PointToScreen(new Point(20,20));
+                app.focus=sim.Handle;
+                Check(app.QuickUnderShell(hit),"Quick button hit through Start surface");
+                ClickTest(app.quick,20,20);ClickTest(app.quick,app.quick.Width-20,20);Pump(50);
+                Check(app.quick.vpnPresses==1 && app.quick.zapPresses==1,"Exactly one action per quick button");
+                app.shellOpen=false;app.fullScreen=true;
+                app.PlaceQuick(bar,area.Left+450);
+                Check(!app.quick.Visible,"Hide on return to game");
+                app.fullScreen=false;
+                using(var strip=new Panel{Bounds=new Rectangle(0,0,180,40)}){
+                    sim.Controls.Add(strip);
+                    app.current=sim.Handle;app.folded=false;
+                    app.ClipTray(strip.Handle,20,40,180,178);
+                    Check(app.clipped==strip.Handle,"Tray animation clips partial width");
+                    app.UpdateOverflow(true);
+                    var region=CreateRectRgn(0,0,0,0);
+                    try{Check(app.clipped==zero && GetWindowRgn(strip.Handle,region)==0,"Overflow restores native icons");}
+                    finally{DeleteObject(region);}
+                    app.UpdateOverflow(false);
+                    Check(app.trayRefresh>0 && !app.overflowOpen,"Redraw on overflow close");
+                    app.current=Child(zero,"Shell_TrayWnd");
+                }
+                sim.Close();
+            }
+            var here=new LinkSpot{path=Directory.GetCurrentDirectory()};
+            var other=new LinkSpot{path=Directory.GetParent(here.path).FullName};
+            Point pt=new Point(650,380);
+            uint stamp=unchecked((uint)Environment.TickCount);
+            bool repeat=true;
+            var reopen=Stopwatch.StartNew();
+            for(int j=0;j<12;j++){
+                var spot=j<8 || j%2==0?here:other;
+                repeat &= !app.FolderButton(true,pt,spot,stamp,Keys.None);
+                repeat &= !app.FolderButton(false,pt,spot,stamp+12,Keys.None);
+                repeat &= app.FolderButton(true,pt,spot,stamp+55,Keys.None);
+                repeat &= app.FolderButton(false,pt,spot,stamp+68,Keys.None);
+                Pump(20);
+                repeat &= app.folder!=null && app.folder.Visible && !app.folder.IsDisposed && !app.folder.InvokeRequired;
+                if(app.folder!=null)app.folder.Close();
+                repeat &= app.folder==null;
+                stamp+=120;
+            }
+            Check(repeat,"12 rapid reopen cycles, same and alternating folders");
+            Console.WriteLine("Reopen total including 12 x 20ms waits: "+reopen.ElapsedMilliseconds+" ms");
+            app.FolderButton(true,pt,here,stamp,Keys.None);
+            app.FolderButton(false,pt,here,stamp+12,Keys.None);
+            Check(!app.FolderButton(true,pt,other,stamp+70,Keys.None),"Different folders do not form a double click");
+            Check(!app.FolderButton(true,pt,other,stamp+100,Keys.Control),"Preserve Ctrl selection");
+            app.desktop=DesktopList();
+            if(app.desktop!=zero){
+                var scanField=typeof(Island).GetField("scan",BindingFlags.NonPublic|BindingFlags.Instance);
+                scanField.SetValue(app,new Stopwatch());
+                app.RefreshFolders();
+                for(int wait=0;wait<100 && app.readingDesktop;wait++)Pump(20);
+                Check(!app.readingDesktop && app.scan.IsRunning,"Background desktop refresh");
+                Console.WriteLine("Desktop folder count: "+app.spots.Count);
+            }
+            app.folderDispatch.Dispose();
+            app.background=true;
+            app.music=new Music(app);app.monitor=new PerfIsland(app);
+            var p=app.music;var m=app.monitor;
+            try{
+                Pump(130);
+                Check(p.theme==3 && m.theme==2,"Legacy palette migration");
+                Snap(p,"expanded");
+                using(var b=new Bitmap(140,90))
+                using(var buf=new MemoryStream()){
+                    using(var g=Graphics.FromImage(b))g.Clear(Color.Coral);
+                    b.Save(buf,System.Drawing.Imaging.ImageFormat.Png);
+                    var bridge=(MediaBridge)typeof(Music).GetField("bridge",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(p);
+                    bridge.Current.artwork=buf.ToArray();p.source=1;
+                    using(var shot=new Bitmap(p.Width,p.Height)){
+                        p.DrawToBitmap(shot,p.ClientRectangle);
+                        Check(shot.GetPixel(33,32).ToArgb()==Color.Coral.ToArgb(),"Media artwork");
+                    }
+                    p.source=0;
+                }
+                ClickTest(p,169,126);Check(p.volume==50,"Volume 50%");
+                ClickTest(p,48,126);Check(p.volume==0,"Volume 0%");
+                ClickTest(p,290,126);Check(p.volume==100,"Volume 100%");
+                ClickTest(p,332,32);Pump(330);Check(p.compact && p.Height==64,"Fold player");Snap(p,"compact");
+                ClickTest(p,332,32);Pump(105);Check(p.Height>64 && p.Height<150,"Intermediate frame");Snap(p,"mid");
+                Pump(240);Check(!p.compact && p.Height==150,"Expand player");
+                ClickTest(p,332,32);Pump(50);ClickTest(p,332,32);Pump(310);
+                Check(!p.compact && p.Height==150,"Reverse animation");
+                var before=m.Bounds;
+                ClickTest(m,12,m.Height/2);Pump(100);
+                Check(m.bubble && m.Top==m.side.Top && Math.Abs(m.Left+m.side.Right-before.Left-before.Right)<=1,"Left fold and centered pair");
+                Check(m.side.Visible && m.side.Size==m.Size && !m.Bounds.IntersectsWith(m.side.Bounds),"FPS bubble");
+                typeof(GameInfo).GetField("fps",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(m.side,144);
+                Snap(m,"mainRing");Snap(m.side,"fpsRing");
+                m.side.enabled=false;m.Apply();Check(!m.side.Visible,"Hide FPS");
+                m.side.enabled=true;m.Apply();
+                foreach(int n in new[]{minScale,maxScale}){
+                    p.scale=n;p.Apply();m.scale=n;m.Apply();
+                    Check(m.Size==m.side.Size && Screen.FromControl(m).WorkingArea.Contains(m.side.Bounds),"Linked size "+n);
+                    Snap(p,"player"+n);
+                    using(var f=new FolderPopup(Directory.GetCurrentDirectory(),new Point(690,400),4,0,1,n)){
+                        f.Show();Pump(25);
+                        Check(Rect(f.Handle).Size==f.Size && f.Height>=94+56+32*n/100,"Native folder bounds during opening "+n);
+                        Pump(395);Check(f.Width==(56+32*n/100)*4+22,"Folder size "+n);
+                        for(int wait=0;wait<100 && !f.IconsReady;wait++)Pump(20);
+                        Check(f.IconsReady,"Loaded shell icons "+n);
+                        Snap(f,"folder"+n);f.Close();
+                    }
+                }
+                for(int i=0;i<13;i++)File.WriteAllText("grid-test-"+i+".txt","");
+                foreach(var screen in Screen.AllScreens){
+                    var ar=screen.WorkingArea;
+                    using(var f=new FolderPopup(Directory.GetCurrentDirectory(),new Point(ar.Right-1,ar.Bottom-1),6,0)){
+                        f.Show();Pump(210);
+                        f.TestTurn(1);f.TestTurn(-1);
+                        for(int wait=0;wait<100 && !f.IconsReady;wait++)Pump(20);
+                        Check(f.IconsReady,"Icons after quick page switch "+ar.Location);
+                        Check(ar.Contains(Rect(f.Handle)) && Rect(f.Handle).Size==new Size(550,358),"6-column grid at "+ar.Location);
+                        f.Close();
+                    }
+                }
+                m.Fold();Check(!m.bubble && m.side.Width>m.side.Height,"Return from ring");
+                m.Hide();Pump(710);m.UpdateFrame();Check(m.Visible,"Restore hidden meter");
+                p.scale=m.scale=100;p.Apply();m.Apply();
+                ClickTest(m,m.Width-12,m.Height/2);Check(m.locked,"Lock on right");
+                Snap(m,"locked");m.locked=false;m.Apply();
+                using(var form=new Home(app,0)){
+                    form.Show();Pump(100);
+                    int paints=0;
+                    form.Invalidated+=delegate(object sender,InvalidateEventArgs ev){if(ev.InvalidRect.Width>=800)paints++;};
+                    var elapsed=Stopwatch.StartNew();
+                    for(int i=0;i<120;i++){
+                        SendMessageTimeout(form.Handle,0x200,zero,new IntPtr((220<<16)+260+i),2,500,out pointResult);
+                        form.Update();
+                    }
+                    Console.WriteLine("Hover test: {0} full invalidations, {1} ms",paints,elapsed.ElapsedMilliseconds);
+                    Check(paints<=3,"Stable hover repaint count");
+                    form.Hide();Pump(60);
+                    var timer=(System.Windows.Forms.Timer)typeof(Home).GetField("frames",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form);
+                    Check(!timer.Enabled,"Idle settings timer stopped");
+                    form.Show();Pump(70);
+                    var find=typeof(Home).GetMethod("Find",BindingFlags.NonPublic|BindingFlags.Instance);
+                    bool inert=true;
+                    for(int x=245;x<786;x+=6)inert &= find.Invoke(form,new object[]{new Point(x,135)})==null;
+                    Check(inert,"Taskbar preview has no actions");
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.14")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
+                    Check(app.Outdated,"Outdated label");
+                    foreach(int i in new[]{0,1,4,6,5}){
+                        form.SelectTab(i);Pump(290);Snap(form,"settings"+i);
+                    }
+                    ClickTest(form,610,483);Check(p.volume==50,"Volume in settings");
+                    ClickTest(form,310,438);Pump(215);Snap(form,"palette");
+                    ClickTest(form,235,72);form.SelectTab(7);Pump(320);Snap(form,"about");
+                    ClickTest(form,320,359);
+                    Check(form.lastRepository=="https://github.com/Flowseal/zapret-discord-youtube","Zapret repository");
+                    form.SelectTab(2);Pump(310);Snap(form,"vpn");
+                    Check(ClientMessage("Happ.exe")=="VPN-клиент","Neutral VPN errors");
+                    form.Close();
+                }
+            }finally{p.Dispose();m.Shutdown();}
+        }finally{Registry.CurrentUser.DeleteSubKeyTree(prefs,false);}
+    }
+}
+class Smoke{
+    [STAThread]static int Main(){
+        try{Island.SmokeTest();return 0;}
+        catch(Exception ex){Console.WriteLine(ex);return 1;}
+    }
+}
+#endif

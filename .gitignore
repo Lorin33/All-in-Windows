@@ -1,0 +1,8 @@
+/build/
+*.pfx
+*.p12
+*.key
+*.user
+*.reg
+*.log
+.vs/
