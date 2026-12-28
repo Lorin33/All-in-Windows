@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 partial class Island {
     static readonly Version RunningVersion=typeof(Island).Assembly.GetName().Version;
-    const string ReleaseApi="https://api.github.com/repos/Lorin33/WinTool/releases/latest";
+    const string ReleaseApi="https://api.github.com/repos/Lorin33/All-in-Windows/releases/latest";
     sealed class ReleaseFile {
         public string name{get;set;}
         public string digest{get;set;}
@@ -76,7 +76,7 @@ partial class Island {
     }
     static bool FetchVerified(string temp,string tag,ReleaseFile file,Version version){
         using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            DownloadTo("https://github.com/Lorin33/WinTool/releases/download/"+tag+"/WinTool.exe",output,file.size);
+            DownloadTo("https://github.com/Lorin33/All-in-Windows/releases/download/"+tag+"/WinTool.exe",output,file.size);
         return VerifyRelease(temp,file,version);
     }
     void CheckReleases(bool manualInstall){
@@ -101,7 +101,7 @@ partial class Island {
                     result.message="Нет EXE или контрольной суммы";return;
                 }
                 temp=exe+"."+Guid.NewGuid().ToString("N")+".download";
-                updateStatus="Загрузка WinTool "+version.ToString(3)+"…";
+                updateStatus="Загрузка All in Windows "+version.ToString(3)+"…";
                 if(!FetchVerified(temp,rel.tag_name,file,version)){
                     result.message="Ошибка проверки файла обновления";return;
                 }
@@ -110,7 +110,7 @@ partial class Island {
                 File.Replace(temp,exe,exe+".previous");
                 temp=null;
                 result.installed=true;
-                result.message=version.ToString(3)+" установлена · перезапустите WinTool";
+                result.message=version.ToString(3)+" установлена · перезапустите All in Windows";
             }catch(WebException){result.message="GitHub недоступен · повторите позже";}
             catch(Exception){result.message="Не удалось проверить или обновить";}
             finally{

@@ -470,7 +470,7 @@ partial class Island {
     bool stopping;
     bool ZapBusy{get{return zapWait.IsRunning && zapWait.ElapsedMilliseconds<12000;}}
     void ToggleZap(){
-        if(ZapBusy)return;
+        if(ZapBusy || testingFlow)return;
         stopping=zapRunning;
         try{
             var file=stopping?Application.ExecutablePath:zap;

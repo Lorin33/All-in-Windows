@@ -31,7 +31,7 @@ partial class Island {
 
         }
     }
-    sealed class Home:Form{
+    sealed partial class Home:Form{
         readonly Island app;
         readonly PerfIsland stats;
         readonly Color bg=C(0x12151c),side=C(0x191d27),card=C(0x1e2330),muted=C(0xa6b1c6),white=C(0xf3f6fc),mint=accents[0];
@@ -48,10 +48,10 @@ partial class Island {
         Action<int> slide;
 
         public Home(Island host,int initial){
-            app=host;stats=app.monitor;tab=initial;nav=initial;Text="WinTool";Icon=Logo();
+            app=host;stats=app.monitor;tab=initial;nav=initial;Text=WindowsTitle;Icon=Logo();InitMode();
             FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;
             DoubleBuffered=true;BackColor=bg;ClientSize=new Size(826,622);KeyPreview=true;
-            using(var path=Round(ClientRectangle,38))Region=new Region(path);
+            MinimumSize=new Size(660,500);ResizeRedraw=true;Resize+=delegate{FitWindow();};FitWindow();
             var ar=Screen.PrimaryScreen.WorkingArea;Location=new Point(ar.X+(ar.Width-Width)/2,ar.Y+(ar.Height-Height)/2);
             catalog=LoadCache(app.happ);
             if(catalog!=null){provider=catalog.activeGroup;server=catalog.activeServer;}
@@ -69,39 +69,51 @@ partial class Island {
                 if(t>=1){motion.Stop();if(previous!=null){previous.Dispose();previous=null;}}Invalidate();
             };
             refresh.Tick+=delegate{if(Visible && WindowState!=FormWindowState.Minimized && !motion.Enabled && (tab==1 || tab==2 || tab==3 || tab==5 || (tab==7 && copyTime.IsRunning)))Invalidate();};
-            KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Escape)Close();if(e.Control && e.KeyCode==Keys.Tab)SelectTab((tab+1)%tabs.Length);};
+            KeyDown+=delegate(object o,KeyEventArgs e){
+                if(e.KeyCode==Keys.Escape){if(inGame)ToggleMode();else if(!modeTimer.Enabled)Close();}
+                if(e.Control && e.KeyCode==Keys.Tab && !inGame && !modeTimer.Enabled)SelectTab((tab+1)%tabs.Length);
+            };
         }
-        protected override void Dispose(bool disposing){if(disposing){if(catalog!=null)catalog.Dispose();motion.Dispose();refresh.Dispose();frames.Dispose();foreach(var frame in banner)if(frame!=null)frame.Dispose();if(previous!=null)previous.Dispose();}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing){if(catalog!=null)catalog.Dispose();motion.Dispose();refresh.Dispose();frames.Dispose();DisposeMode();foreach(var frame in banner)if(frame!=null)frame.Dispose();if(previous!=null)previous.Dispose();}base.Dispose(disposing);}
 
         public void SelectTab(int index){
+            if(inGame || modeTimer.Enabled)FinishMode(false);
             if(index==tab){if(index==1)gamePage=false;SeeTab();Invalidate();return;}
             popup=null;
             if(previous!=null){previous.Dispose();previous=null;}
             fade=1;dy=0;direction=index>tab?1:-1;
             if(reduced){motion.Stop();tab=index;nav=index;SeeTab();LoadPage();Invalidate();return;}
-            var frame=new Bitmap(Width,Height);
-            using(var g=Graphics.FromImage(frame))using(var pe=new PaintEventArgs(g,ClientRectangle))OnPaint(pe);
+            var frame=new Bitmap(vw,vh);
+            using(var g=Graphics.FromImage(frame))using(var pe=new PaintEventArgs(g,new Rectangle(0,0,vw,vh)))PaintWindows(pe);
             previous=frame;fade=0;from=nav;tab=index;SeeTab();dy=13*direction;watch.Restart();motion.Start();LoadPage();Invalidate();
         }
         void Hit(Rectangle r,Action act){if(r.X>204 && r.Y>73)r.Y+=dy;hits.Add(new KeyValuePair<Rectangle,Action>(r,act));}
         Action Find(Point p){for(int i=hits.Count-1;i>=0;i--)if(hits[i].Key.Contains(p))return hits[i].Value;return null;}
         protected override void OnMouseDown(MouseEventArgs e){
             base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
-            pointer=e.Location;
+            pointer=Logical(e.Location);
+            int edge=Edge(e.Location);if(edge!=0){Capture=false;SendMessageW(Handle,0x112,new IntPtr(0xf000+edge),IntPtr.Zero);return;}
             if(popup!=null){Choose(HoverOption(pointer));return;}
-            if(pointer.X>=191 && pointer.X<204 && pointer.Y>=127 && pointer.Y<127+navHeight){
+            if(brand.Contains(pointer)){ToggleMode();return;}
+            if(modeTimer.Enabled)return;
+            if(!inGame && tab==3 && app.testingFlow && pointer.X>=210 && pointer.Y>=80)return;
+            if(!inGame && pointer.X>=191 && pointer.X<204 && pointer.Y>=127 && pointer.Y<127+navHeight){
                 scrollDrag=true;scrollOffset=Thumb.Contains(pointer)?pointer.Y-Thumb.Y:Thumb.Height/2;Capture=true;ScrollNav(pointer.Y);return;
             }
             var action=Find(pointer);
             if(action!=null){action();if(!IsDisposed)Invalidate();return;}
-            if(e.Y<82){dragging=true;grip=e.Location;Capture=true;}
+            if(pointer.Y<82 && e.Clicks==2){Expand(false);return;}
+            if(pointer.Y<82 && !full){dragging=true;grip=e.Location;Capture=true;}
         }
         protected override void OnMouseMove(MouseEventArgs e){
-            base.OnMouseMove(e);var old=pointer;pointer=e.Location;
+            base.OnMouseMove(e);var old=pointer;pointer=Logical(e.Location);
             if(popup!=null){int row=HoverOption(pointer);if(row==popup.focus)return;popup.focus=row;Cursor=popup.focus>=0?Cursors.Hand:Cursors.Default;Invalidate();return;}
             if(scrollDrag){ScrollNav(pointer.Y);return;}
             if(dragging){var p=Control.MousePosition;Location=new Point(p.X-grip.X,p.Y-grip.Y);return;}
-            if(slide!=null){slide(e.X);Invalidate();return;}
+            if(slide!=null){slide(pointer.X);Invalidate();return;}
+            int edge=Edge(e.Location);
+            if(edge!=0){Cursor=edge<=2?Cursors.SizeWE:edge==3 || edge==6?Cursors.SizeNS:edge==4 || edge==8?Cursors.SizeNWSE:Cursors.SizeNESW;return;}
+            if(Cursor!=Cursors.Default && Cursor!=Cursors.Hand)Cursor=Cursors.Default;
             var hit=Find(pointer);
             if(hit==Find(old))return;
             Cursor=hit!=null?Cursors.Hand:Cursors.Default;Invalidate();
@@ -162,7 +174,7 @@ partial class Island {
         int paintedFrame=-1;
         int BannerIndex{get{return (int)((loop.ElapsedMilliseconds%9200)*banner.Length/9200);}}
         void SyncTimers(){
-            bool showing=Visible && WindowState!=FormWindowState.Minimized;
+            bool showing=Visible && WindowState!=FormWindowState.Minimized && !inGame && !modeTimer.Enabled;
             refresh.Enabled=showing;
             frames.Enabled=showing && (!HideAd || switching || popup!=null);
         }
@@ -175,7 +187,7 @@ partial class Island {
                 frames.Interval=quiet?65:animating?15:33;
                 if(animating)Invalidate();
                 else if(HideAd)frames.Stop();
-                else if(paintedFrame!=BannerIndex)Invalidate(new Rectangle(14,427,176,99));
+                else if(paintedFrame!=BannerIndex)Invalidate(Rectangle.Ceiling(new RectangleF(LeftPad+14*Zoom,TopPad+427*Zoom,176*Zoom,99*Zoom)));
             };
             Deactivate+=delegate{popup=null;Invalidate();};
         }
@@ -200,7 +212,7 @@ partial class Island {
                     banner[index]=img;compressed[index]=null;
                 }
             }
-            g.DrawImageUnscaled(banner[index],14,427);
+            g.DrawImage(banner[index],14,427,176,99);
         }
         void Choose(int n){
             var p=popup;popup=null;
@@ -208,6 +220,9 @@ partial class Island {
             Invalidate();
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys key){
+            if(key==Keys.F11){Expand(true);return true;}
+            if(key==Keys.Escape && full){Expand(false);return true;}
+            if(key==(Keys.Control|Keys.Space)){ToggleMode();return true;}
             if(popup==null)return base.ProcessCmdKey(ref msg,key);
             if(key==Keys.Down || key==Keys.Up)popup.focus=(popup.focus+popup.labels.Length+(key==Keys.Up?-1:1))%popup.labels.Length;
             else if(key==Keys.PageDown || key==Keys.PageUp)popup.focus=Math.Max(0,Math.Min(popup.labels.Length-1,popup.focus+(key==Keys.PageDown?popup.slots:-popup.slots)));
@@ -219,10 +234,11 @@ partial class Island {
         }
         void ScrollNav(int y){scroll=Math.Max(0,Math.Min(maxScroll,(y-127-scrollOffset)*maxScroll/Math.Max(1,navHeight-Thumb.Height)));Invalidate();}
         protected override void OnMouseWheel(MouseEventArgs e){
-            if(e.X<205 && popup==null){scroll=Math.Max(0,Math.Min(maxScroll,scroll-Math.Sign(e.Delta)*60));Invalidate();return;}
+            if(inGame || modeTimer.Enabled)return;
+            if(Logical(e.Location).X<205 && popup==null){scroll=Math.Max(0,Math.Min(maxScroll,scroll-Math.Sign(e.Delta)*60));Invalidate();return;}
             base.OnMouseWheel(e);if(popup==null)return;
             popup.first=Math.Min(popup.labels.Length-popup.slots,Math.Max(0,popup.first+(e.Delta<0?3:-3)));
-            popup.focus=HoverOption(e.Location);Invalidate();
+            popup.focus=HoverOption(Logical(e.Location));Invalidate();
         }
         int HoverOption(Point p){
             if(popup==null || !popup.box.Contains(p) || p.Y<popup.box.Y+6)return -1;
@@ -258,9 +274,9 @@ partial class Island {
             if(draw!=null)draw(g,idx,new Rectangle(x+10,r.Y,w-45,r.Height));else Txt(g,options[idx],new Rectangle(x+10,y+28,w-38,40),14,white);
             Txt(g,active?"\uE70E":"\uE70D",new Rectangle(r.Right-30,r.Y,22,r.Height),11,mint,false,1,"Segoe MDL2 Assets");
             Hit(r,delegate{
-                int room=Math.Max(Height-r.Bottom-24,r.Top-97);
+                int room=Math.Max(vh-r.Bottom-24,r.Top-97);
                 int slots=Math.Min(options.Length,Math.Max(1,Math.Min(8,room/step)));
-                int h=slots*step+12,py=r.Bottom+h+12>Height?r.Top-h-6:r.Bottom+6;
+                int h=slots*step+12,py=r.Bottom+h+12>vh?r.Top-h-6:r.Bottom+6;
                 popup=new Choice{field=r,box=new Rectangle(x,py,w,h),index=idx,focus=idx,labels=options,set=changed,draw=draw,step=step,slots=slots,first=Math.Min(options.Length-slots,Math.Max(0,idx-slots/2))};
             });
         }
@@ -286,14 +302,22 @@ partial class Island {
             SelectBox(g,x,y,w,"Монитор",labels,idx,delegate(int i){select(screens[i]);});
         }
         void Section(Graphics g,int y,int h){Fill(g,new Rectangle(234,y,558,h),18,card);}
-        protected override void OnPaint(PaintEventArgs e){
+        void WindowButtons(Graphics g){
+            for(int i=-1;i<2;i++){
+                int j=i;var r=new Rectangle(734+i*40+(int)(LeftPad/Zoom),20-(int)(TopPad/Zoom),36,36);
+                if(r.Contains(pointer))Fill(g,r,10,i==1?C(0x99394c):C(0x343d4a));
+                Txt(g,i==1?"\uE8BB":i==-1?"\uE921":full?"\uE923":"\uE922",r,13,white,false,1,"Segoe MDL2 Assets");
+                Hit(r,delegate{if(j==1)Close();else if(j==0)Expand(false);else if(closeToTray)Hide();else WindowState=FormWindowState.Minimized;});
+            }
+        }
+        void PaintWindows(PaintEventArgs e){
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             if(new Rectangle(14,427,176,99).Contains(e.ClipRectangle)){PaintBanner(g);return;}
             long now=loop.ElapsedMilliseconds;
             switchStep=1-Math.Exp(-(switching?Math.Min(80,now-lastSwitchFrame):16)/54.0);
             lastSwitchFrame=now;
-            switching=false;hits.Clear();g.Clear(bg);using(var brush=new SolidBrush(side))g.FillRectangle(brush,0,0,204,Height);
-            g.DrawIcon(Icon,new Rectangle(26,27,32,32));Txt(g,"WinTool",new Rectangle(66,18,131,50),25,white,true);
+            switching=false;hits.Clear();g.Clear(bg);using(var brush=new SolidBrush(side))g.FillRectangle(brush,-LeftPad/Zoom,-TopPad/Zoom,204+LeftPad/Zoom,vh+2*TopPad/Zoom);
+            PaintBrand(g,false);
             Txt(g,"НАСТРОЙКИ",new Rectangle(24,91,170,28),12,muted,true);
             var navState=g.Save();g.SetClip(new Rectangle(0,127,204,navHeight));
             Fill(g,new Rectangle(13,127-scroll+(int)(nav*57),178,48),13,C(0x25403f));
@@ -315,12 +339,6 @@ partial class Island {
             Txt(g,"WinTool   /   "+RunningVersion.ToString(3),new Rectangle(20,566,163,24),13,muted);
             if(app.Outdated)Txt(g,"Старая версия",new Rectangle(20,587,165,22),13,C(0xffc279),true);
             Txt(g,tabs[tab],new Rectangle(232,19,440,48),28,white,true);
-            for(int i=0;i<2;i++){
-                int j=i;var r=new Rectangle(734+i*40,20,36,36);
-                if(r.Contains(pointer))Fill(g,r,10,i==1?C(0x99394c):C(0x343d4a));
-                Txt(g,i==1?"\uE8BB":"\uE921",r,13,white,false,1,"Segoe MDL2 Assets");
-                Hit(r,delegate{if(j==1)Close();else if(closeToTray)Hide();else WindowState=FormWindowState.Minimized;});
-            }
             var st=g.Save();g.SetClip(new Rectangle(210,73,609,544));g.TranslateTransform(0,dy);
             if(tab==0)BarPage(g);else if(tab==1){if(gamePage)GamePage(g);else MonitorPage(g);}else if(tab==2)VpnPage(g);else if(tab==3)ZapPage(g);else if(tab==4)FolderPage(g);else if(tab==5)PlayerPage(g);else if(tab==6)AppPage(g);else AboutPage(g);
             g.Restore(st);
@@ -331,7 +349,7 @@ partial class Island {
                 }
             }
             PaintOptions(g);if(switching || popup!=null)frames.Interval=quiet?65:15;if(!frames.Enabled)SyncTimers();
-            using(var border=Round(new Rectangle(1,1,Width-3,Height-3),36))
+            if(ClientSize==new Size(vw,vh))using(var border=Round(new Rectangle(1,1,vw-3,vh-3),36))
             using(var pen=new Pen(C(0x384050)))g.DrawPath(pen,border);
         }
         void BarPage(Graphics g){
@@ -501,16 +519,16 @@ partial class Island {
             Txt(g,app.updateStatus??"Проверка обновлений",new Rectangle(253,373,322,35),13,app.Outdated?mint:muted);
             Button(g,577,373,196,app.updateBusy?"Проверяю…":app.Outdated && !app.updated?"Обновить":"Проверить",delegate{app.CheckReleases(app.Outdated);},false,36);
             Button(g,234,430,320,"Выйти и вернуть панель",app.Quit);
-            Button(g,564,430,228,installedCopy?"Удалить WinTool…":"Сбросить и выйти…",app.Uninstall);
+            Button(g,564,430,228,installedCopy?"Удалить All in Windows…":"Сбросить и выйти…",app.Uninstall);
             Section(g,478,61);
             Txt(g,"Спонсор проекта",new Rectangle(256,481,277,25),13,muted);
             Txt(g,"21VPN",new Rectangle(256,500,258,32),19,white,true);
             Button(g,520,489,245,"Открыть в Telegram",SponsorLink);
             Section(g,548,66);
-            Txt(g,"Удаление WinTool",new Rectangle(256,549,290,31),16,C(0xff9fa9),true);
+            Txt(g,"Удаление All in Windows",new Rectangle(256,549,290,31),16,C(0xff9fa9),true);
             Txt(g,"Будут удалены ярлыки и настройки.",new Rectangle(256,576,327,30),14,muted);
-            Button(g,576,562,190,"Удалить WinTool…",delegate{
-                if(MessageBox.Show(this,"Удалить WinTool, его ярлыки и настройки? VPN-клиент, Zapret и ваши файлы останутся на компьютере.",NameApp,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            Button(g,576,562,190,"Удалить All in Windows…",delegate{
+                if(MessageBox.Show(this,"Удалить All in Windows, его ярлыки и настройки? VPN-клиент, Zapret и ваши файлы останутся на компьютере.",NameApp,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                 try{System.Diagnostics.Process.Start(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),"/x {A9206909-DFBA-45CD-B5EC-B2D835A634D2}");}
                 catch(Exception e){MessageBox.Show(e.Message,NameApp);}
             });
@@ -569,7 +587,7 @@ partial class Island {
             using(var path=Round(box,36))using(var fill=new LinearGradientBrush(box,C(0x194547),C(0x272944),18f))g.FillPath(fill,path);
             Fill(g,new Rectangle(254,102,54,54),16,C(0x17232e));
             g.DrawIcon(Icon,new Rectangle(265,113,32,32));
-            Txt(g,"WinTool",new Rectangle(321,92,275,42),29,white,true);
+            Txt(g,"All in Windows",new Rectangle(321,92,275,42),29,white,true);
             Txt(g,"Версия "+RunningVersion.ToString(3)+(app.Outdated?" · Старая версия":""),new Rectangle(323,132,264,27),14,mint);
             Fill(g,new Rectangle(620,109,144,40),12,Color.FromArgb(23,255,255,255));
             for(int j=0;j<4;j++)g.FillRectangle(Brushes.White,636+j%2*8,122+j/2*8,7,7);
@@ -600,6 +618,7 @@ partial class Island {
         void ReadFlow(){
             try{flow=new FlowOptions(app.zap);}
             catch(Exception e){flow=null;flowNote=e.Message;}
+            ReloadQuality();
         }
         void EditFlow(Action change){
             if(updatingIp)return;
@@ -628,9 +647,9 @@ partial class Island {
             Button(g,608,130,158,app.zapRunning?"Выключить":"Включить",delegate{if(app.zapReady)app.Connect(false);else PickFile(false);},true,33);
             if(flow!=null && flow.strategies.Length>0){
                 int idx=Math.Max(0,Array.FindIndex(flow.strategies,delegate(string s){return String.Equals(s,Path.GetFileName(app.zap),StringComparison.OrdinalIgnoreCase);}));
-                SelectBox(g,256,166,337,"Стратегия при запуске",flow.strategies,idx,delegate(int i){
-                    app.zap=Path.Combine(flow.root,flow.strategies[i]);app.SaveExtras();flowNote="Стратегия выбрана для следующего запуска.";
-                });
+                SelectBox(g,256,166,337,"Стратегия · HTTP "+(quality.stamp??"нет данных"),flow.strategies,idx,delegate(int i){
+                    app.zap=Path.Combine(flow.root,flow.strategies[i]);app.SaveExtras();flowNote="Стратегия выбрана для следующего запуска.";app.testStatus="";
+                },Strategy);
             }else Txt(g,"Укажите general*.bat",new Rectangle(256,174,320,48),15,muted);
             Button(g,608,195,158,"Сменить путь",delegate{if(!updatingIp)PickFile(false);});
             Section(g,259,204);
@@ -642,9 +661,11 @@ partial class Island {
                 Toggle(g,248,417,530,"Проверять обновления Flowseal при запуске",flow.updates,delegate{EditFlow(flow.SetAuto);});
             }else Txt(g,"Выберите папку Flowseal через «Сменить путь».",new Rectangle(250,300,526,90),15,muted,false,1);
             Section(g,474,126);
-            Txt(g,flowNote==""?Path.GetDirectoryName(app.zap):flowNote,new Rectangle(252,481,520,36),14,flowNote==""?muted:mint);
-            Button(g,256,535,238,"Открыть папку",app.OpenZapFolder);
-            Button(g,510,535,256,"Все команды service.bat",delegate{if(app.zapReady)Launch(Path.Combine(Path.GetDirectoryName(app.zap),"service.bat"),"",true);else PickFile(false);});
+            string note=app.testStatus!=""?app.testStatus:flowNote!=""?flowNote:quality.best!=null?"Лучший результат · "+quality.best:Path.GetDirectoryName(app.zap);
+            Txt(g,note,new Rectangle(252,481,520,36),14,muted);
+            Button(g,254,535,140,"Папка",app.OpenZapFolder);
+            Button(g,405,535,204,app.testingFlow?"Идёт тест…":"Проверить все BAT",delegate{if(flow==null)PickFile(false);else if(!updatingIp)app.RunQuality(flow);});
+            Button(g,620,535,150,"service.bat",delegate{if(app.zapReady)Launch(Path.Combine(Path.GetDirectoryName(app.zap),"service.bat"),"",true);else PickFile(false);});
         }
         void Scan(HappRow choice,bool connect,bool passive=false){
             if(loading || !app.happReady)return;
@@ -686,7 +707,7 @@ partial class Island {
         void DrawName(Graphics g,HappRow row,Rectangle r,int idx){
             if(row==null){Txt(g,"Подписка "+(idx+1),r,14,white);return;}
             var img=row.label;var clip=g.Save();g.SetClip(r,System.Drawing.Drawing2D.CombineMode.Intersect);
-            if(img.Height<=39)g.DrawImageUnscaled(img,r.X,r.Y+(r.Height-img.Height)/2);
+            if(img.Height<=39)g.DrawImage(img,r.X,r.Y+(r.Height-img.Height)/2,img.Width,img.Height);
             else{int h=row.header?24:37;g.DrawImage(img,new Rectangle(r.X,r.Y+(r.Height-h)/2,img.Width*h/img.Height,h));}
             g.Restore(clip);
         }
@@ -733,11 +754,22 @@ partial class Island {
             string[] names={"Документы","Музыка","Фото","Видео"};
             for(int i=0;i<4;i++){
                 int x=333+120*i;
-                FolderArt(g,x,152,size,ink);
+                int j=i;var tile=new Rectangle(x-53,112,106,108);
+                if(tile.Contains(pointer))Fill(g,tile,14,Color.FromArgb(32,ink));
+                MediaArt(g,x,152,size,ink,i);
+                Hit(tile,delegate{
+                    var folders=new[]{Environment.SpecialFolder.MyDocuments,Environment.SpecialFolder.MyMusic,Environment.SpecialFolder.MyPictures,Environment.SpecialFolder.MyVideos};
+                    var path=Environment.GetFolderPath(folders[j]);
+                    if(!Directory.Exists(path)){MessageBox.Show(this,"Папка недоступна.","All in Windows");return;}
+#if !WINTOOL_TEST
+                    try{using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true})){}}
+                    catch(Exception ex){MessageBox.Show(this,ex.Message,"All in Windows");}
+#endif
+                });
                 Txt(g,names[i],new Rectangle(x-56,186,112,29),13,white,false,1);
             }
             Section(g,262,102);
-            Toggle(g,248,269,530,"Папки рабочего стола в островках",app.folderMode,delegate{app.folderMode=!app.folderMode;app.SaveExtras();});
+            Toggle(g,248,269,530,"Папки рабочего стола в островках",app.folderMode,delegate{app.SetFolderMode(!app.folderMode);});
             Txt(g,"Дважды нажмите на папку, чтобы открыть сетку файлов и ярлыков.",new Rectangle(255,315,520,30),14,muted);
             Section(g,376,225);
             Palette(g,256,393,161,app.folderTheme,delegate(int i){app.folderTheme=i;app.SaveExtras();});
@@ -759,7 +791,7 @@ partial class Island {
                     MessageBox.Show(this,vpn?"Выберите исполняемый файл поддерживаемого VPN-клиента.":"Выберите general*.bat рядом с service.bat и папкой bin.",NameApp);return;
                 }
                 if(vpn){if(catalog!=null)catalog.Dispose();catalog=null;app.happ=dlg.FileName;}
-                else{app.zap=dlg.FileName;flowNote="";}
+                else{app.zap=dlg.FileName;flowNote="";app.testStatus="";}
                 app.SaveExtras();LoadPage();
             }
         }

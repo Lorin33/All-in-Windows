@@ -146,7 +146,7 @@ partial class Island {
         bool started;
         int ReadOpt(string name,int def,int lo,int hi){return host.Read("Stats"+name,def,lo,hi);}
         public PerfIsland(Island app){
-            host=app;bubble=ReadOpt("Bubble",0,0,1)!=0;Text="WinTool • Нагрузка";ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;
+            host=app;bubble=ReadOpt("Bubble",0,0,1)!=0;Text="All in Windows • Нагрузка";ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;
             AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;DoubleBuffered=true;
             enabled=ReadOpt("Visible",1,0,1)!=0;above=ReadOpt("Top",1,0,1)!=0;locked=ReadOpt("Lock",0,0,1)!=0;
             mask=ReadOpt("Mask",15,1,15);scale=ReadOpt("Scale",100,minScale,maxScale);opacity=ReadOpt("Opacity",91,25,100);

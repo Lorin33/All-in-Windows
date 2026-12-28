@@ -7,12 +7,12 @@ using System.Windows.Forms;
 using System.Threading;
 using Accessibility;
 using Microsoft.Win32;
-[assembly:System.Reflection.AssemblyTitle("WinTool")]
+[assembly:System.Reflection.AssemblyTitle("All in Windows")]
 [assembly:System.Reflection.AssemblyCompany("Lorin")]
-[assembly:System.Reflection.AssemblyProduct("WinTool")]
+[assembly:System.Reflection.AssemblyProduct("All in Windows")]
 [assembly:System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly:System.Reflection.AssemblyVersion("1.10.30.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.10.30.0")]
+[assembly:System.Reflection.AssemblyVersion("1.10.36.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.10.36.0")]
 
 partial class Island : Form {
     static IntPtr zero=IntPtr.Zero;
@@ -199,10 +199,10 @@ partial class Island : Form {
             StartPosition=FormStartPosition.Manual;AutoScaleMode=AutoScaleMode.None;
             DoubleBuffered=true;BackColor=Color.FromArgb(18,23,33);
             if(button){
-                Text="WinTool • Системные значки";AccessibleRole=AccessibleRole.PushButton;
+                Text="All in Windows • Системные значки";AccessibleRole=AccessibleRole.PushButton;
                 Cursor=Cursors.Hand;tip=new ToolTip{ShowAlways=true,InitialDelay=450};
                 if(search){
-                    Text="WinTool • Поиск";AccessibleName="Поиск Windows";
+                    Text="All in Windows • Поиск";AccessibleName="Поиск Windows";
                     tip.SetToolTip(this,"Поиск Windows (Win+S)");
                 }
                 MouseEnter+=delegate{hot=true;Invalidate();};
@@ -636,7 +636,7 @@ partial class Island : Form {
         InitExtras();menu.Items.Add("VPN",null,delegate{Go(2);});menu.Items.Add("Zapret",null,delegate{Go(3);});
         menu.Items.Add("Настройки панели",null,delegate{Settings();});menu.Items.Add(pause);menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выйти и вернуть панель",null,delegate{Quit();});
-        tray.Icon=Logo();tray.Text=NameApp+" • Панель по центру";tray.ContextMenuStrip=menu;tray.Visible=true;
+        tray.Icon=Logo();tray.Text="All in Windows"+" • Панель по центру";tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.DoubleClick+=delegate{Settings();};
         autoUpdate=Read("AutoUpdate",0,0,1)!=0;
         timer.Interval=Read("Economy",0,0,1)!=0?65:40;timer.Tick+=Pulse;timer.Start();
@@ -1021,7 +1021,7 @@ partial class Island : Form {
     }
     void Arrange(){
         var bar=Child(zero,"Shell_TrayWnd");
-        if(bar!=current){Restore();current=bar;}
+        if(bar!=current){if(current!=zero)Restore();current=bar;}
         fullScreen=CoversScreen(GetForegroundWindow());
         if(bar==zero || !IsWindowVisible(bar)){quick.Hide();magnifier.Hide();HideChip();tileMask.Hide();Hide();return;}
         var r=Rect(bar);var screen=Screen.FromHandle(bar).Bounds;
@@ -1089,6 +1089,7 @@ partial class Island : Form {
     }
     [STAThread] static void Main(string[] args){
         SetProcessDpiAwarenessContext(new IntPtr(-4));
+        if(args.Length==1 && args[0]=="--refresh-folder-icons"){RefreshFolderIcons();return;}
         if(args.Length==2 && args[0]=="--fps"){FrameReader(args[1]);return;}
         if(args.Length==2 && args[0]=="--stop-zapret"){
             try{StopZapret(args[1]);}catch(Exception e){MessageBox.Show(e.Message,NameApp);}

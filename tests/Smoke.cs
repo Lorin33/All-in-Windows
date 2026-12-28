@@ -145,6 +145,27 @@ partial class Island {
                 Check(File.ReadAllText(ini)==FolderConfig(FolderIcon(3,100),false),"Immediate color before first desktop scan");
                 app.ChooseFolderColor(0);
                 Check(File.ReadAllText(ini)==FolderConfig(art,false),"Immediate return to cached color");
+                var testScan=typeof(Island).GetField("scan",BindingFlags.NonPublic|BindingFlags.Instance);
+                testScan.SetValue(app,new Stopwatch());
+                app.spots=new System.Collections.Generic.List<LinkSpot>();
+                var created=File.GetCreationTimeUtc(ini);
+                bool continuous=true;
+                for(int burst=0;burst<16;burst++){
+                    app.SetFolderMode(false);
+                    app.ChooseFolderColor(burst%6);
+                    app.FolderWork(app.clearAt-1);
+                    continuous &= File.Exists(ini);
+                    app.SetFolderMode(true);
+                    app.ChooseFolderColor((burst+2)%6);
+                    app.FolderWork(app.clearAt+1);
+                    continuous &= File.Exists(ini) && File.GetCreationTimeUtc(ini)==created;
+                }
+                Check(continuous && !app.clearPending && app.refreshPending,"Burst toggles keep the original file and cancel pending removal");
+                Check(File.ReadAllText(ini)==FolderConfig(FolderIcon(5,100),false),"Last color wins after 16 toggle cycles");
+                app.SetFolderMode(false);app.FolderWork(app.clearAt);
+                Check(!File.Exists(ini) && !app.refreshPending,"Final disable restores native icon");
+                app.SetFolderMode(true);
+                Check(File.ReadAllText(ini)==FolderConfig(FolderIcon(5,100),false),"Re-enable restores chosen color");
                 ClearBadges();Check(!File.Exists(ini) && (File.GetAttributes(sample)&FileAttributes.ReadOnly)==0,"Restore native folder");
                 File.WriteAllText(ini,"custom");
                 Check(!ConfigureFolder(sample,art) && File.ReadAllText(ini)=="custom","Keep existing desktop.ini");
@@ -298,10 +319,12 @@ partial class Island {
                 Check(!p.shuffle && !p.repeatOne,"Disable modes independently");
                 p.TestQueue(new[]{"Север.wav","Утро.wav","Прогулка.wav","Тишина.wav","Рассвет.wav","Дождь.wav","Полдень.wav","Закат.wav"});
                 ClickTest(p,177,159);Pump(50);
-                Check(p.Height==325,"Expand local queue");
+                Check(p.Height==341,"Expand local queue");
                 ClickTest(p,341,310);Pump(30);Check(p.TestOffset==3,"Scroll to last track");
                 p.compact=true;p.Apply();Snap(p,"queue");
-                ClickTest(p,177,73);Check(p.Height==84,"Fold queue in compact mode");
+                ClickTest(p,177,73);Check(p.Height==100,"Fold queue in compact mode");
+                Snap(p,"queueClosed");
+                ClickTest(p,321,78);Check(p.Height==255,"Reopen list using chevron");
                 p.compact=false;p.TestQueue(new string[0]);
                 using(var b=new Bitmap(140,90))
                 using(var buf=new MemoryStream()){
@@ -380,7 +403,52 @@ partial class Island {
                     bool inert=true;
                     for(int x=245;x<786;x+=6)inert &= find.Invoke(form,new object[]{new Point(x,135)})==null;
                     Check(inert,"Taskbar preview has no actions");
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.30")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    Check(form.Text=="All in Windows · WinTool","Windows mode on startup");
+                    Snap(form,"windows");
+                    ClickTest(form,40,42);Pump(205);Snap(form,"transition");Pump(490);Snap(form,"game");
+                    Check(form.Text=="All in Windows · GameTool" && !timer.Enabled,"GameTool and suspended WinTool frames");
+                    var mark=typeof(Home).GetField("marker",BindingFlags.NonPublic|BindingFlags.Instance);
+                    Check(find.Invoke(form,new object[]{new Point(742,201)})==null,"No hidden taskbar switch under map");
+                    ClickTest(form,506,335);Pump(60);
+                    Check((int)mark.GetValue(form)==1,"Map pin");
+                    ClickTest(form,80,265);Pump(60);
+                    Check((int)mark.GetValue(form)==2,"GameTool sidebar");
+                    ClickTest(form,41,43);Pump(670);
+                    Check(form.Text=="All in Windows · WinTool","Sword returns to WinTool");
+                    form.SelectTab(4);Pump(240);
+                    ClickTest(form,41,43);Pump(140);ClickTest(form,41,43);Pump(650);
+                    var current=typeof(Home).GetField("tab",BindingFlags.NonPublic|BindingFlags.Instance);
+                    Check(form.Text=="All in Windows · WinTool" && (int)current.GetValue(form)==4,"Reverse keeps folder settings tab");
+                    var reduce=typeof(Home).GetField("reduced",BindingFlags.NonPublic|BindingFlags.Instance);
+                    reduce.SetValue(form,true);ClickTest(form,41,43);Pump(50);
+                    Check(form.Text=="All in Windows · GameTool","Reduced motion switches immediately");
+                    ClickTest(form,83,550);Pump(50);reduce.SetValue(form,false);
+                    Check(form.Text=="All in Windows · WinTool" && (int)current.GetValue(form)==4,"Back to previous tab");
+                    ClickTest(form,41,43);Pump(100);form.SelectTab(0);Pump(310);
+                    Check(form.Text=="All in Windows · WinTool" && (int)current.GetValue(form)==0,"Explicit WinTool navigation cancels mode transition");
+                    var reports=QualityReport.Parse(new[]{
+                        "general.bat : HTTP OK:  21, ERR:   3, UNSUP:  12, Ping OK:  14, Fail:   2",
+                        "general b.bat : HTTP OK:  13, ERR:  11, UNSUP:  12, Ping OK:  15, Fail:   1",
+                        "general c.bat : HTTP OK: 0, ERR: 3, UNSUP: 2, Ping OK: 1, Fail: 2",
+                        "Best strategy: general.bat"},new[]{"general.bat","general b.bat","general c.bat"});
+                    Check(reports.scores["general.bat"]==87 && reports.scores["general b.bat"]==54 && reports.scores["general c.bat"]==0 && reports.best=="general.bat","Flowseal HTTP quality and recommendation");
+                    Check(QualityReport.Parse(new[]{"Best strategy: ..\\x.bat"},new[]{"general.bat"}).best==null,"Reject unknown BAT");
+                    Check(MediaKind("Фото")==2 && MediaKind("Music")==1 && MediaKind("Видео")==3 && MediaKind("Документы")==0,"Folder types");
+                    var oldBounds=form.Bounds;
+                    form.ClientSize=new Size(1110,725);Pump(90);Snap(form,"wide");
+                    ClickTest(form,1023,45);Pump(100);
+                    Check(form.Bounds==Screen.FromControl(form).WorkingArea,"Maximize resizable settings");
+                    ClickTest(form,form.Width-(int)(75*Math.Min(form.Height/622f,form.Width/826f)), (int)(38*Math.Min(form.Height/622f,form.Width/826f)));Pump(100);
+                    Check(form.ClientSize==new Size(1110,725),"Restore settings size");
+                    form.Bounds=oldBounds;Pump(80);
+                    var expand=typeof(Home).GetMethod("Expand",BindingFlags.NonPublic|BindingFlags.Instance);
+                    expand.Invoke(form,new object[]{true});Pump(90);
+                    Check(form.Bounds==Screen.FromControl(form).Bounds,"Full screen bounds");
+                    expand.Invoke(form,new object[]{true});Pump(90);
+                    Check(form.Bounds==oldBounds,"Leave full screen");
+                    form.SelectTab(4);Pump(280);Snap(form,"folders");
+                    form.SelectTab(0);Pump(280);
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.36")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
                     app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){

@@ -234,7 +234,7 @@ partial class Island {
         public string note="Для измерения нажмите «Запустить FPS»";
         public bool Running{get{return reader!=null;}}
         public GameInfo(PerfIsland m,Island host){
-            meter=m;Text="WinTool • FPS и пинг";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
+            meter=m;Text="All in Windows • FPS и пинг";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
             AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;DoubleBuffered=true;
             enabled=host.Read("StatsSide",1,0,1)!=0;target=host.Read("StatsTarget",3,0,4);
             using(var k=Registry.CurrentUser.OpenSubKey(prefs))if(k!=null)hostIp=k.GetValue("GameHost","") as string??"";
@@ -296,7 +296,7 @@ partial class Island {
                 });
             }
 #endif
-            Text="WinTool • FPS "+fps+" / "+(reader==null?"off "+diagnostic:view.ReadInt32(20).ToString())+" / RTT "+latency;
+            Text="All in Windows • FPS "+fps+" / "+(reader==null?"off "+diagnostic:view.ReadInt32(20).ToString())+" / RTT "+latency;
             Invalidate();
         }
         public void Sync(){

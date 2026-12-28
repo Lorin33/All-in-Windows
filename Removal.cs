@@ -31,7 +31,7 @@ partial class Island {
             }catch(Exception e){MessageBox.Show(e.Message,NameApp);}
             return;
         }
-        if(MessageBox.Show("Вернуть панель Windows, убрать автозапуск и удалить настройки WinTool? После выхода удалите переносной EXE вручную.",
+        if(MessageBox.Show("Вернуть панель Windows, убрать автозапуск и удалить настройки All in Windows? После выхода удалите переносной EXE вручную.",
             NameApp,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         resetOnExit=true;Quit();
     }
@@ -99,7 +99,7 @@ partial class Island {
         string dir=Path.GetDirectoryName(exe);
         if(!PlainDirectory(dir))return;
         string previous=exe+".previous";
-        if(File.Exists(previous) && FileVersionInfo.GetVersionInfo(previous).ProductName==NameApp)File.Delete(previous);
+        if(File.Exists(previous) && Array.IndexOf(new[]{"All in Windows",NameApp},FileVersionInfo.GetVersionInfo(previous).ProductName)>=0)File.Delete(previous);
         foreach(string item in Directory.GetFiles(dir,Path.GetFileName(exe)+".*.download")){
             Guid id;
             if(item.StartsWith(exe+".",StringComparison.OrdinalIgnoreCase) && item.Length==exe.Length+42 &&

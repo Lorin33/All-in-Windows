@@ -109,7 +109,7 @@ partial class Island {
             SizeToContent();Invalidate();
         }
         public Music(Island owner){
-            app=owner;Text="WinTool • Плеер";ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;
+            app=owner;Text="All in Windows • Плеер";ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;
             AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;DoubleBuffered=true;
             source=app.Read("PlayerSource",1,0,4);
             enabled=app.Read("PlayerVisible",0,0,1)!=0;above=app.Read("PlayerTop",1,0,1)!=0;
@@ -139,6 +139,10 @@ partial class Island {
             menu.Items.Add(pickSource);
             menu.Items.Add("Открыть файлы",null,delegate{Pick();});
             menu.Items.Add("Открыть папку или альбом",null,delegate{PickFolder();});
+            var queueItem=new ToolStripMenuItem("Список треков");
+            queueItem.Click+=delegate{ToggleQueue();};
+            menu.Opening+=delegate{queueItem.Visible=HasQueue;queueItem.Checked=queueOpen;};
+            menu.Items.Add(queueItem);
             foreach(int id in new[]{6,7}){
                 var item=new ToolStripMenuItem(id==6?"Перемешать":"Повторять трек");
                 item.Click+=delegate{Mode(id);};
@@ -209,12 +213,19 @@ partial class Island {
             }
         }
         int U(int n){return (int)Math.Round(n*scale/100.0);}
+        const int QueueHeader=36;
         bool queueOpen;
+        void ToggleQueue(){
+            if(!HasQueue)return;
+            queueOpen=!queueOpen;
+            if(queueOpen)FollowTrack();
+            SizeToContent();Invalidate();
+        }
         int offset,queuePress=-1;
         bool HasQueue{get{return !Remote && tracks.Length>0;}}
         int Rows{get{return Math.Min(5,tracks.Length);}}
         int QueueTop{get{return HeightAt(expansion);}}
-        int QueueHeight{get{return !HasQueue?0:20+(queueOpen?Rows*29+10:0);}}
+        int QueueHeight{get{return !HasQueue?0:QueueHeader+(queueOpen?Rows*29+10:0);}}
         void ScrollQueue(int value){
             offset=Math.Max(0,Math.Min(tracks.Length-Rows,value));Invalidate();
         }
@@ -222,22 +233,31 @@ partial class Island {
         int QueueHit(Point p){
             if(!HasQueue || p.Y<QueueTop || p.X<0 || p.X>=360)return -1;
             int y=p.Y-QueueTop;
-            if(y<20)return 0;
-            if(!queueOpen || y>=20+Rows*29)return -1;
+            if(y<QueueHeader)return 0;
+            if(!queueOpen || y>=QueueHeader+Rows*29)return -1;
             if(p.X>=332 && tracks.Length>Rows)return -2;
-            return 1+offset+(y-20)/29;
+            return 1+offset+(y-QueueHeader)/29;
         }
         void ScrollBar(int y){
-            double t=(y-QueueTop-20.0)/(Rows*29);
+            double t=(y-QueueTop-(double)QueueHeader)/(Rows*29);
             ScrollQueue((int)Math.Round((tracks.Length-Rows)*t));
         }
         void PaintQueue(Graphics g,Color ink){
             int y=QueueTop;
             var muted=C(0xb7c5d6);
-            Fill(g,new Rectangle(145,y+7,53,4),2,ink);
-            Txt(g,queueOpen?"\uE70E":"\uE70D",new Rectangle(201,y,20,18),11,ink,false,1,"Segoe MDL2 Assets");
+            bool hot=QueueHit(hover)==0;
+            Fill(g,new Rectangle(12,y,336,29),14,Color.FromArgb(hot?42:22,ink));
+            using(var pen=new Pen(ink,1.6f)){
+                for(int line=0;line<3;line++){
+                    int top=y+10+line*5;
+                    g.DrawLine(pen,25,top,27,top);g.DrawLine(pen,31,top,41,top);
+                }
+            }
+            Txt(g,"Список треков",new Rectangle(49,y,170,29),13,Color.White,true);
+            Txt(g,(cursor+1)+" / "+tracks.Length,new Rectangle(218,y,85,29),12,ink,false,2);
+            Txt(g,queueOpen?"\uE70E":"\uE70D",new Rectangle(307,y,35,29),12,ink,false,1,"Segoe MDL2 Assets");
             if(!queueOpen)return;
-            y+=20;
+            y+=QueueHeader;
             for(int i=0;i<Rows;i++){
                 int n=offset+i,top=y+29*i;
                 var row=new Rectangle(12,top,318,27);
@@ -433,7 +453,7 @@ partial class Island {
             if(hit!=-1){
                 Capture=false;
                 if(hit!=QueueHit(p))return;
-                if(hit==0){queueOpen=!queueOpen;if(queueOpen)FollowTrack();SizeToContent();Invalidate();}
+                if(hit==0)ToggleQueue();
                 else if(hit>0 && hit<=order.Length){cursor=hit-1;MoveTrack(0);}
                 return;
             }
