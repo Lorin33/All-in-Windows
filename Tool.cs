@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyCompany("Lorin")]
 [assembly:System.Reflection.AssemblyProduct("WinTool")]
 [assembly:System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly:System.Reflection.AssemblyVersion("1.10.17.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.10.17.0")]
+[assembly:System.Reflection.AssemblyVersion("1.10.18.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.10.18.0")]
 
 partial class Island : Form {
     static IntPtr zero=IntPtr.Zero;
@@ -192,13 +192,19 @@ partial class Island : Form {
         public int iconScale=100;
         double rotation;
         public void Turn(double progress){if(rotation!=progress){rotation=progress;Invalidate();}}
-        public TraySurface(bool interactive){
+        readonly bool search;
+        public TraySurface(bool interactive,bool magnifier=false){
+            search=magnifier;
             button=interactive;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
             StartPosition=FormStartPosition.Manual;AutoScaleMode=AutoScaleMode.None;
             DoubleBuffered=true;BackColor=Color.FromArgb(18,23,33);
             if(button){
                 Text="WinTool • Системные значки";AccessibleRole=AccessibleRole.PushButton;
                 Cursor=Cursors.Hand;tip=new ToolTip{ShowAlways=true,InitialDelay=450};
+                if(search){
+                    Text="WinTool • Поиск";AccessibleName="Поиск Windows";
+                    tip.SetToolTip(this,"Поиск Windows (Win+S)");
+                }
                 MouseEnter+=delegate{hot=true;Invalidate();};
                 MouseLeave+=delegate{hot=false;Invalidate();};
             }
@@ -226,6 +232,15 @@ partial class Island : Form {
             if(button){
                 if(hot)using(var brush=new SolidBrush(Color.FromArgb(48,255,255,255)))g.FillEllipse(brush,0,0,w-1,h-1);
                 float cx=(w-1)*.5f,cy=(h-1)*.5f,k=h/6f*iconScale/100f,dx=k*.5f;
+                if(search){
+                    float radius=Math.Min(h*.32f,k*1.35f);
+                    using(var glass=new Pen(Color.White,Math.Max(1.5f,h/18f))){
+                        glass.StartCap=glass.EndCap=LineCap.Round;
+                        g.DrawEllipse(glass,cx-radius*.65f,cy-radius*1.35f,2*radius,2*radius);
+                        g.DrawLine(glass,cx-.36f*radius,cy+.36f*radius,cx-1.36f*radius,cy+1.36f*radius);
+                    }
+                    return;
+                }
                 g.TranslateTransform(cx,cy);g.RotateTransform((float)(rotation*180));g.TranslateTransform(-cx,-cy);
                 using(var pen=new Pen(Color.White,Math.Max(1.7f,h/15f))){
                     pen.StartCap=pen.EndCap=LineCap.Round;pen.LineJoin=LineJoin.Round;
@@ -237,7 +252,7 @@ partial class Island : Form {
         }
         public void Place(Rectangle target,IntPtr bar,Color color,int opacity,bool folded){
             bool moved=Bounds!=target || !Visible;
-            if(button && (compact!=folded || AccessibleName==null)){
+            if(button && !search && (compact!=folded || AccessibleName==null)){
                 compact=folded;AccessibleName=folded?"Развернуть системные значки":"Свернуть системные значки";
                 tip.SetToolTip(this,AccessibleName+"  (Win+B)");Invalidate();
             }
@@ -337,7 +352,7 @@ partial class Island : Form {
         }
     }
     readonly TileMask tileMask=new TileMask();
-    readonly TraySurface chip=new TraySurface(true),trayPlate=new TraySurface(false);
+    readonly TraySurface magnifier=new TraySurface(true,true),chip=new TraySurface(true),trayPlate=new TraySurface(false);
     bool groupTray=true,folded=false;
     IntPtr nativeTray;
     int trayRightInset,trayTop;
@@ -607,6 +622,7 @@ partial class Island : Form {
         clearPanel=Read("ClearPanel",1,0,1)!=0;
         groupTray=Read("GroupTray",1,0,1)!=0;folded=Read("TrayFolded",0,0,1)!=0;
         reveal=folded?0:1;tween.Tick+=delegate{Animate();};
+        magnifier.Pressed+=OpenSearch;
         chip.Pressed+=ToggleTray;
         chip.MouseClick+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Right)Settings();};
         alpha=Read("Opacity",0,0,100);pad=Read("Padding",13,0,50);tint=ReadTheme("Color",new[]{0,1,2,3,4});
@@ -716,7 +732,11 @@ partial class Island : Form {
             }else Above(quick.Handle,anchor);
             anchor=quick.Handle;
         }
-        if(tileMask.Visible)Above(tileMask.Handle,anchor);
+        if(tileMask.Visible){Above(tileMask.Handle,anchor);anchor=tileMask.Handle;}
+        if(magnifier.Visible){
+            if(shellOpen && !topBand)SetWindowPos(magnifier.Handle,new IntPtr(-1),0,0,0,0,0x213);
+            else Above(magnifier.Handle,anchor);
+        }
     }
     delegate void LocationEvent(IntPtr hook,uint code,IntPtr hwnd,int obj,int child,uint thread,uint time);
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first,uint last,IntPtr module,LocationEvent handler,uint process,uint thread,uint flags);
@@ -730,7 +750,13 @@ partial class Island : Form {
     void PinGroup(IntPtr list,int x,int prefix,int width){
         pinnedList=list;listParent=GetParent(list);listX=x+prefix;barWidth=width;
         pinnedPrefix.Clear();
+        glassX=-1;
         foreach(var button in prefixButtons){
+            if(collapsed.Contains(button)){
+                pinnedPrefix[button]=-Rect(button).Width-8;
+                if(button==wideSearch){glassX=x;x+=glassWidth;}
+                continue;
+            }
             pinnedPrefix[button]=x;
             x+=Rect(button).Width;
         }
@@ -760,7 +786,7 @@ partial class Island : Form {
         var bounds=Rect(h);
         if(bounds.Left==x || bounds.Width<=0)return;
         var p=Rect(parent);
-        if(x>=p.Left && x<p.Right)SetWindowPos(h,zero,x-p.Left,bounds.Top-p.Top,0,0,0x4015);
+        if(x<p.Right && (x>=p.Left || x+bounds.Width<=p.Left))SetWindowPos(h,zero,x-p.Left,bounds.Top-p.Top,0,0,0x4015);
     }
     void Pulse(object sender,EventArgs e){
         if(updating)return;
@@ -790,6 +816,7 @@ partial class Island : Form {
     }
     public void Restore(){
         if(locationHook!=zero){UnhookWinEvent(locationHook);locationHook=zero;}
+        magnifier.Hide();collapsed.Clear();wideSearch=zero;glassX=-1;
         pinnedPrefix.Clear();prefixButtons.Clear();pinnedList=listParent=zero;
         lastQuickBar=Rectangle.Empty;spanAge.Reset();pendingTotal=lastTotal=0;
         quick.Hide();tileMask.Hide();
@@ -824,7 +851,7 @@ partial class Island : Form {
         base.WndProc(ref m);
     }
     public void Finish(){
-        PrepareExit();StopExtras();tween.Dispose();music.Dispose();monitor.Shutdown();chip.Dispose();trayPlate.Dispose();tileMask.Dispose();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();Dispose();
+        PrepareExit();StopExtras();tween.Dispose();music.Dispose();monitor.Shutdown();magnifier.Dispose();chip.Dispose();trayPlate.Dispose();tileMask.Dispose();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();Dispose();
     }
     void Tick(){
         if(paused || updating)return;
@@ -840,6 +867,51 @@ partial class Island : Form {
     }
     // Search, Task View and Cortana can all be separate TrayButton windows.
     // Order by the original coordinates, never by the changing shell Z order.
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int count);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+    static void OpenSearch(){
+        keybd_event(0x5b,0,1,UIntPtr.Zero);
+        keybd_event(0x53,0,0,UIntPtr.Zero);
+        keybd_event(0x53,0,2,UIntPtr.Zero);
+        keybd_event(0x5b,0,3,UIntPtr.Zero);
+    }
+    readonly HashSet<IntPtr> collapsed=new HashSet<IntPtr>();
+    IntPtr wideSearch;
+    int glassX=-1,glassWidth,removedWidth;
+    static int PrefixMode(string cls,string name,int width,int unit){
+        if(cls=="TaskViewButton" || name.StartsWith("Представление задач",StringComparison.OrdinalIgnoreCase) ||
+           name.StartsWith("Просмотр задач",StringComparison.OrdinalIgnoreCase) ||
+           name.StartsWith("Task View",StringComparison.OrdinalIgnoreCase))return 2;
+        if(width>unit*2 && (cls=="TrayButton" || cls=="TrayDummySearchControl" || cls=="SearchBox" ||
+            cls=="SearchBoxControl" || name.StartsWith("Поиск",StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Search",StringComparison.OrdinalIgnoreCase)))return 1;
+        return 0;
+    }
+    int CompactPrefix(int width,int height){
+        collapsed.Clear();wideSearch=zero;removedWidth=0;
+        glassWidth=height*6/5;
+        foreach(var h in prefixButtons){
+            string cls=GetClass(h);
+            if(cls=="Start"){glassWidth=Rect(h).Width;continue;}
+            var title=new System.Text.StringBuilder(128);
+            GetWindowText(h,title,title.Capacity);
+            int size=Rect(h).Width;
+            int mode=PrefixMode(cls,title.ToString(),size,height);
+            if(mode==0)continue;
+            collapsed.Add(h);removedWidth+=size;
+            if(mode==1 && wideSearch==zero)wideSearch=h;
+        }
+        if(wideSearch!=zero)removedWidth-=glassWidth;
+        return width-removedWidth;
+    }
+    void PlaceSearch(Rectangle r,IntPtr bar){
+        if(glassX<0 || fullScreen || !IsWindowVisible(wideSearch)){magnifier.Hide();return;}
+        int size=Math.Min(glassWidth,r.Height)-Math.Max(4,r.Height/6);
+        magnifier.iconScale=iconScale;
+        magnifier.Place(new Rectangle(r.Left+glassX+(glassWidth-size)/2,r.Top+(r.Height-size)/2,size,size),
+            bar,BackColor,background?Math.Max(65,alpha):65,false);
+    }
     int ReadPrefix(IntPtr bar,Rectangle r,int boundary){
         prefixButtons.Clear();
         int width=0;
@@ -864,9 +936,9 @@ partial class Island : Form {
         var bar=Child(zero,"Shell_TrayWnd");
         if(bar!=current){Restore();current=bar;}
         fullScreen=CoversScreen(GetForegroundWindow());
-        if(bar==zero || !IsWindowVisible(bar)){quick.Hide();HideChip();tileMask.Hide();Hide();return;}
+        if(bar==zero || !IsWindowVisible(bar)){quick.Hide();magnifier.Hide();HideChip();tileMask.Hide();Hide();return;}
         var r=Rect(bar);var screen=Screen.FromHandle(bar).Bounds;
-        if(r.Width<r.Height || r.Height<10 || r.Bottom>screen.Bottom+2){quick.Hide();HideChip();tileMask.Hide();Hide();return;}
+        if(r.Width<r.Height || r.Height<10 || r.Bottom>screen.Bottom+2){quick.Hide();magnifier.Hide();HideChip();tileMask.Hide();Hide();return;}
         // Explorer can report an empty button list during activation. Restore immediately.
         if(!fullScreen && !quick.Visible && lastQuickBar==r)quick.Place(r,lastQuickRight);
         ClearPanel(bar);
@@ -875,8 +947,9 @@ partial class Island : Form {
         var list=Child(sw,"MSTaskListWClass");if(list==zero)return;
         var parent=Rect(sw);var box=Rect(list);
         int width=TaskWidth(list,box);if(width<=0 || width>parent.Width || Rect(list)!=box)return;
-        int prefix=ReadPrefix(bar,r,parent.Left);
-        bool nativeStrip=parent.Left-r.Left>prefix+4;
+        int originalWidth=ReadPrefix(bar,r,parent.Left);
+        int prefix=CompactPrefix(originalWidth,r.Height);
+        bool nativeStrip=parent.Left-r.Left>originalWidth+4 && collapsed.Count==0;
         if(nativeStrip){
             if(pinnedPrefix.Count>0){
                 pinnedPrefix.Clear();pinnedList=zero;RestoreButtons();FlushShell(bar);
@@ -897,6 +970,7 @@ partial class Island : Form {
         PinGroup(list,left-r.Left,prefix,r.Width);
         MoveButton(list,parent,pos);
         foreach(var button in pinnedPrefix)MoveButton(button.Key,r,button.Value);
+        PlaceSearch(r,bar);
         if(single)for(IntPtr side=zero;(side=FindWindowEx(zero,side,"Shell_SecondaryTrayWnd",null))!=zero;){
             if(IsWindowVisible(side)){hidden.Add(side);ShowWindowAsync(side,0);}
             if(hidden.Contains(side) && !IsWindowVisible(side))Expand(side);

@@ -104,7 +104,7 @@ partial class Island {
         }
         try{
             var app=(Island)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Island));
-            foreach(string field in new[]{"offsets","prefixButtons","pinnedPrefix"}){
+            foreach(string field in new[]{"offsets","prefixButtons","pinnedPrefix","collapsed"}){
                 var member=typeof(Island).GetField(field,BindingFlags.NonPublic|BindingFlags.Instance);
                 member.SetValue(app,Activator.CreateInstance(member.FieldType));
             }
@@ -125,6 +125,24 @@ partial class Island {
                 Check(startButton.Left==210 && searchBox.Left==258 && viewButton.Left==602 && app.ReadPrefix(strip.Handle,rect,rect.Left+440)==440,"Keep full search group together after move");
                 app.RestoreButtons();Pump(50);
                 Check(startButton.Left==0 && searchBox.Left==48 && viewButton.Left==392,"Restore native search group");
+                Check(PrefixMode("TrayButton","Поиск",48,40)==0 && PrefixMode("TrayButton","Поиск",344,40)==1 &&
+                      PrefixMode("TrayButton","Task View",48,40)==2 && PrefixMode("TrayButton","Cortana",48,40)==0,"Keep small search and unrelated buttons");
+                searchBox.Text="Поиск";viewButton.Text="Представление задач";
+                int compactWidth=app.CompactPrefix(prefix,40);
+                Check(compactWidth==96 && app.wideSearch==searchBox.Handle && app.collapsed.Contains(viewButton.Handle),"Compact search and hide Task View");
+                app.locationHook=new IntPtr(1);
+                app.PinGroup(strip.Handle,210,compactWidth,1200);
+                app.locationHook=zero;
+                foreach(var button in app.pinnedPrefix)app.MoveButton(button.Key,rect,button.Value);
+                Pump(50);
+                Check(startButton.Left==210 && app.glassX==258 && app.listX==306 && viewButton.Right<=0 && searchBox.Right<=0,"Magnifier slot, no Task View gap");
+                using(var glass=new TraySurface(true,true)){
+                    glass.Place(new Rectangle(rect.Left+265,rect.Top+3,34,34),strip.Handle,Color.FromArgb(21,46,53),100,false);
+                    Pump(50);Snap(glass,"search");
+                    Check(glass.Visible && glass.AccessibleName=="Поиск Windows" && glass.Width==34,"Search control rendered");
+                }
+                app.RestoreButtons();Pump(50);
+                Check(startButton.Left==0 && searchBox.Left==48 && viewButton.Left==392,"Restore wide field and Task View on exit");
                 app.pinnedPrefix.Clear();app.prefixButtons.Clear();
             }
             app.showVPN=app.showZap=app.groupTray=app.background=app.folderMode=true;
@@ -304,7 +322,7 @@ partial class Island {
                     bool inert=true;
                     for(int x=245;x<786;x+=6)inert &= find.Invoke(form,new object[]{new Point(x,135)})==null;
                     Check(inert,"Taskbar preview has no actions");
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.17")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.18")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
                     app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){
