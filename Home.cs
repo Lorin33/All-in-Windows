@@ -438,6 +438,10 @@ partial class Island {
             Palette(g,429,393,158,m.accent,delegate(int i){m.accent=i;m.Apply();},true);
             ScreenBox(g,600,393,166,m.anchor,delegate(Screen screen){var r=screen.WorkingArea;m.anchor=new Point(r.Right-m.Width-24,r.Top+132);m.enabled=true;m.Apply();});
             int py=m.compact?131:93;
+            if(!m.compact){
+                Hit(new Rectangle(420,py+68,31,31),delegate{m.Mode(6);});
+                Hit(new Rectangle(569,py+68,31,31),delegate{m.Mode(7);});
+            }
             Hit(new Rectangle(360,py+8,42,42),m.Pick);
             Hit(new Rectangle(632,py+8,37,41),m.ToggleCompact);
             if(!m.compact && m.Level>=0)Hit(new Rectangle(387,py+102,233,24),delegate{
@@ -478,6 +482,7 @@ partial class Island {
             Button(g,483,455,275,"Указать IP хоста",delegate{b.ChooseHost(this);});
         }
         bool gamePage;
+        readonly bool installedCopy=InstalledProduct()!=null;
         void AppPage(Graphics g){
             Section(g,83,271);
             Toggle(g,248,97,530,"Запускать при входе в Windows",auto,SetAuto);
@@ -493,7 +498,8 @@ partial class Island {
             Section(g,362,59);
             Txt(g,app.updateStatus??"Проверка обновлений",new Rectangle(253,373,322,35),13,app.Outdated?mint:muted);
             Button(g,577,373,196,app.updateBusy?"Проверяю…":app.Outdated && !app.updated?"Обновить":"Проверить",delegate{app.CheckReleases(app.Outdated);},false,36);
-            Button(g,234,430,558,"Выйти и вернуть панель",app.Quit);
+            Button(g,234,430,320,"Выйти и вернуть панель",app.Quit);
+            Button(g,564,430,228,installedCopy?"Удалить WinTool…":"Сбросить и выйти…",app.Uninstall);
             Section(g,478,61);
             Txt(g,"Спонсор проекта",new Rectangle(256,481,277,25),13,muted);
             Txt(g,"21VPN",new Rectangle(256,500,258,32),19,white,true);

@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyCompany("Lorin")]
 [assembly:System.Reflection.AssemblyProduct("WinTool")]
 [assembly:System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly:System.Reflection.AssemblyVersion("1.10.14.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.10.14.0")]
+[assembly:System.Reflection.AssemblyVersion("1.10.17.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.10.17.0")]
 
 partial class Island : Form {
     static IntPtr zero=IntPtr.Zero;
@@ -432,7 +432,38 @@ partial class Island : Form {
         cycle=6;
     }
     void HideChip(){chip.Hide();trayPlate.Hide();}
+    // The full-size task band extends under the relocated notification area.
+    // Explorer can route hits there even with TrayNotifyWnd first in Z order.
+    IntPtr bandWindow,bandOriginal;
+    int bandLimit=-1,bandHeight;
+    void ReleaseBand(){
+        if(bandWindow!=zero && IsWindow(bandWindow) && GetParent(bandWindow)==current &&
+           SetWindowRgn(bandWindow,bandOriginal,true)!=0)bandOriginal=zero;
+        if(bandOriginal!=zero)DeleteObject(bandOriginal);
+        bandWindow=bandOriginal=zero;bandLimit=-1;
+    }
+    void LimitBand(IntPtr bar,int right){
+        var band=Child(bar,"ReBarWindow32");
+        if(band!=bandWindow)ReleaseBand();
+        if(band==zero)return;
+        var bounds=Rect(band);
+        int limit=right-bounds.Left;
+        if(limit<=0 || limit>=bounds.Width || bounds.Height<=0){ReleaseBand();return;}
+        if(bandWindow==zero){
+            bandOriginal=CreateRectRgn(0,0,0,0);
+            if(bandOriginal==zero)return;
+            if(GetWindowRgn(band,bandOriginal)==0){DeleteObject(bandOriginal);bandOriginal=zero;}
+            bandWindow=band;
+        }
+        if(limit==bandLimit && bounds.Height==bandHeight && trayRefresh==0)return;
+        var region=CreateRectRgn(0,0,limit,bounds.Height);
+        if(region==zero)return;
+        if((bandOriginal!=zero && CombineRgn(region,region,bandOriginal,1)==0) ||
+           SetWindowRgn(band,region,true)==0){DeleteObject(region);return;}
+        bandLimit=limit;bandHeight=bounds.Height;
+    }
     void RestoreTray(){
+        ReleaseBand();
         tween.Stop();ReleaseClip();reveal=folded?0:1;
         savedEnd=0;trayFocused=false;trayPin=0;
         HideChip();
@@ -461,6 +492,7 @@ partial class Island : Form {
         // folded lets the shell paint a frame at its default right-hand position.
         int exposed=(int)Math.Round((tr.Width+margin)*reveal);
         trayPin=trayX-r.Left;
+        LimitBand(bar,start);
         var strip=Child(h,"TrayShowDesktopButtonWClass");
         int button=strip==zero?tr.Width:Rect(strip).Left-tr.Left;
         // Explorer owns the full notification area while its overflow popup is open.
@@ -470,7 +502,7 @@ partial class Island : Form {
             SetWindowPos(h,zero,trayPin,tr.Top-r.Top,0,0,0x4011);
         if(trayRefresh>0){
             trayRefresh--;
-            RedrawWindow(h,zero,zero,0x81); // RDW_INVALIDATE | RDW_ALLCHILDREN
+            RedrawWindow(h,zero,zero,0x485); // invalidate, erase, frame and all children
         }
         if(covered){HideChip();return;}
         chip.Turn(reveal);
@@ -691,11 +723,17 @@ partial class Island : Form {
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     LocationEvent locationHandler;
-    IntPtr locationHook,pinnedSearch,pinnedStart,pinnedList,listParent;
-    int startX,searchX,listX,barWidth;
-    void PinGroup(IntPtr start,IntPtr search,IntPtr list,int x,int a,int b,int width){
-        pinnedStart=a>0?start:zero;pinnedSearch=b>0?search:zero;pinnedList=list;
-        listParent=GetParent(list);startX=x;searchX=x+a;listX=x+a+b;barWidth=width;
+    IntPtr locationHook,pinnedList,listParent;
+    int listX,barWidth;
+    readonly List<IntPtr> prefixButtons=new List<IntPtr>();
+    readonly Dictionary<IntPtr,int> pinnedPrefix=new Dictionary<IntPtr,int>();
+    void PinGroup(IntPtr list,int x,int prefix,int width){
+        pinnedList=list;listParent=GetParent(list);listX=x+prefix;barWidth=width;
+        pinnedPrefix.Clear();
+        foreach(var button in prefixButtons){
+            pinnedPrefix[button]=x;
+            x+=Rect(button).Width;
+        }
         if(locationHook!=zero)return;
         uint pid;uint tid=GetWindowThreadProcessId(current,out pid);
         if(tid==0 || pid==0)return;
@@ -707,15 +745,14 @@ partial class Island : Form {
         if(hook!=locationHook || paused || updating || h==zero || obj!=0 || child!=0)return;
         if(h==pinnedList || h==listParent)spanAge.Reset();
         if(h==nativeTray && trayPin>0)AlignOne(h,current,Rect(current).Left+trayPin);
-        if(h==pinnedSearch || h==pinnedStart || h==pinnedList || h==listParent)AlignGroup();
+        if(pinnedPrefix.ContainsKey(h) || h==pinnedList || h==listParent)AlignGroup();
     }
     void AlignGroup(){
         if(pinnedList==zero || current==zero || !IsWindowVisible(current))return;
         var r=Rect(current);
         if(r.Width!=barWidth || r.Height<10)return;
         if(nativeTray!=zero && trayPin>0)AlignOne(nativeTray,current,r.Left+trayPin);
-        AlignOne(pinnedSearch,current,r.Left+searchX);
-        AlignOne(pinnedStart,current,r.Left+startX);
+        foreach(var button in pinnedPrefix)AlignOne(button.Key,current,r.Left+button.Value);
         AlignOne(pinnedList,listParent,r.Left+listX);
     }
     static void AlignOne(IntPtr h,IntPtr parent,int x){
@@ -753,16 +790,20 @@ partial class Island : Form {
     }
     public void Restore(){
         if(locationHook!=zero){UnhookWinEvent(locationHook);locationHook=zero;}
-        pinnedSearch=pinnedStart=pinnedList=listParent=zero;
+        pinnedPrefix.Clear();prefixButtons.Clear();pinnedList=listParent=zero;
         lastQuickBar=Rectangle.Empty;spanAge.Reset();pendingTotal=lastTotal=0;
-        quick.Hide();DisableFolders();tileMask.Hide();
+        quick.Hide();tileMask.Hide();
         RestoreTray();
         Hide();
         ResetPanel();
         ShowSides();
         RestoreButtons();
         FlushShell(current);
-        if(current!=zero && IsWindow(current))RedrawWindow(current,zero,zero,0x85);
+        if(current!=zero && IsWindow(current)){
+            RedrawWindow(current,zero,zero,0x485);
+            FlushShell(current);
+        }
+        DisableFolders();
     }
     bool exiting;
     void PrepareExit(){
@@ -797,13 +838,27 @@ partial class Island : Form {
         int preferred=center?bar.Left+(bar.Width-prefix-width+1)/2:minimum;
         return Math.Min(limit,Math.Max(preferred,Math.Max(minimum,bar.Left+reserve)));
     }
-    static IntPtr SearchControl(IntPtr bar){
-        // The text box and the compact search button use different shell classes.
-        foreach(string cls in new[]{"SearchBox","SearchBoxControl","TrayButton"}){
-            for(var h=Child(bar,cls);h!=zero;h=FindWindowEx(bar,h,cls,null))
-                if(IsWindowVisible(h) && Rect(h).Width>0)return h;
+    // Search, Task View and Cortana can all be separate TrayButton windows.
+    // Order by the original coordinates, never by the changing shell Z order.
+    int ReadPrefix(IntPtr bar,Rectangle r,int boundary){
+        prefixButtons.Clear();
+        int width=0;
+        for(var h=GetWindow(bar,5);h!=zero;h=GetWindow(h,2)){
+            if(!IsWindowVisible(h))continue;
+            var bounds=Rect(h);
+            if(bounds.Width<=0 || bounds.Height<=0)continue;
+            string cls=GetClass(h);
+            if(cls=="ReBarWindow32" || cls=="TrayNotifyWnd" || cls=="DynamicContent2")continue;
+            bool known=cls=="Start" || cls=="TrayButton" || cls=="SearchBox" ||
+                cls=="SearchBoxControl" || cls=="TrayDummySearchControl" || cls=="CortanaButton";
+            if(!known && !pinnedPrefix.ContainsKey(h) &&
+               (bounds.Left<r.Left || bounds.Right>boundary+2 || bounds.Height<r.Height/2))continue;
+            RememberButton(h);
+            if(!offsets.ContainsKey(h))continue;
+            prefixButtons.Add(h);width+=bounds.Width;
         }
-        return zero;
+        prefixButtons.Sort(delegate(IntPtr first,IntPtr second){return offsets[first].x.CompareTo(offsets[second].x);});
+        return width;
     }
     void Arrange(){
         var bar=Child(zero,"Shell_TrayWnd");
@@ -820,32 +875,28 @@ partial class Island : Form {
         var list=Child(sw,"MSTaskListWClass");if(list==zero)return;
         var parent=Rect(sw);var box=Rect(list);
         int width=TaskWidth(list,box);if(width<=0 || width>parent.Width || Rect(list)!=box)return;
-        var start=Child(bar,"Start");var search=SearchControl(bar);
-        int a=IsWindowVisible(start)?Rect(start).Width:0,b=IsWindowVisible(search)?Rect(search).Width:0;
-        // Reserve the entire native strip if Explorer hosts search inside another control.
-        bool nativeStrip=parent.Left-r.Left>a+b+4;
+        int prefix=ReadPrefix(bar,r,parent.Left);
+        bool nativeStrip=parent.Left-r.Left>prefix+4;
         if(nativeStrip){
-            if(pinnedStart!=zero || pinnedSearch!=zero){
-                pinnedStart=pinnedSearch=pinnedList=zero;RestoreButtons();FlushShell(bar);
+            if(pinnedPrefix.Count>0){
+                pinnedPrefix.Clear();pinnedList=zero;RestoreButtons();FlushShell(bar);
             }
-            a=b=0;
+            prefixButtons.Clear();prefix=0;
         }
-        int total=a+b+width;
+        int total=prefix+width;
         if(total!=lastTotal && lastTotal>0 && pendingTotal!=total){pendingTotal=total;return;}
         pendingTotal=0;lastTotal=total;
         int gap=(background && alpha>0?pad:6)+Math.Max(8,r.Height/4);
         int links=quick.RequiredWidth(r.Height);
         int reserve=links==0?(background?pad:0):links+gap+4;
         if(nativeStrip)reserve+=parent.Left-r.Left;
-        int left=GroupLeft(r,parent,a+b,width,reserve,centered);
-        int pos=Math.Max(0,left+a+b-parent.Left);
-        if(pos==0)left=parent.Left-a-b;
-        // Snapshot all children before any position hook can move a sibling.
-        RememberButton(list);if(a>0)RememberButton(start);if(b>0)RememberButton(search);
-        PinGroup(start,search,list,left-r.Left,a,b,r.Width);
+        int left=GroupLeft(r,parent,prefix,width,reserve,centered);
+        int pos=Math.Max(0,left+prefix-parent.Left);
+        if(pos==0)left=parent.Left-prefix;
+        RememberButton(list);
+        PinGroup(list,left-r.Left,prefix,r.Width);
         MoveButton(list,parent,pos);
-        if(a>0)MoveButton(start,r,left-r.Left);
-        if(b>0)MoveButton(search,r,left+a-r.Left);
+        foreach(var button in pinnedPrefix)MoveButton(button.Key,r,button.Value);
         if(single)for(IntPtr side=zero;(side=FindWindowEx(zero,side,"Shell_SecondaryTrayWnd",null))!=zero;){
             if(IsWindowVisible(side)){hidden.Add(side);ShowWindowAsync(side,0);}
             if(hidden.Contains(side) && !IsWindowVisible(side))Expand(side);
@@ -855,7 +906,7 @@ partial class Island : Form {
         PlaceQuick(slot,left-gap);
         ArrangeTray(bar,r,left+total+(background && alpha>0?pad:6),false);
         if(!background || alpha==0){tileMask.Hide();Hide();return;}
-        if(!fullScreen && (alpha==100 || shellOpen) && clearPanel && topBand && !SystemInformation.HighContrast)
+        if(!overflowOpen && !fullScreen && (alpha==100 || shellOpen) && clearPanel && topBand && !SystemInformation.HighContrast)
             tileMask.Render(bar,r,new Rectangle(left,r.Top,total,r.Height),BackColor,pad);
         else tileMask.Hide();
         
@@ -874,21 +925,18 @@ partial class Island : Form {
             try{StopZapret(args[1]);}catch(Exception e){MessageBox.Show(e.Message,NameApp);}
             return;
         }
-        if(args.Length>0 && args[0]=="--uninstall"){
-            using(var k=Registry.CurrentUser.OpenSubKey(runKey,true)){
-                if(k!=null && ((string)k.GetValue(NameApp,"")).StartsWith("\""+Application.ExecutablePath+"\"",StringComparison.OrdinalIgnoreCase))k.DeleteValue(NameApp,false);
-            }
-            args[0]="--stop";
+        if(args.Length>0 && (args[0]=="--uninstall" || args[0]=="--stop")){
+            if(!StopAndWait(stopName,15000)){Environment.ExitCode=1;return;}
+            if(args[0]=="--uninstall")CleanRemoval();
+            return;
         }
         bool created;
         using(var open=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\WinTool.Session.Open"))
-        using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\WinTool.Session.Stop",out created)){
+        using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,stopName,out created)){
             if(!created){
-                if(args.Length>0 && args[0]=="--stop"){signal.Set();Thread.Sleep(950);}
-                else if(args.Length==0)open.Set();
+                if(args.Length==0)open.Set();
                 return;
             }
-            if(args.Length>0 && args[0]=="--stop")return;
             try{
                 using(var resource=typeof(Island).Assembly.GetManifestResourceStream("WinTool.Banner"))
                 using(var sha=System.Security.Cryptography.SHA256.Create()){
@@ -896,7 +944,7 @@ partial class Island : Form {
                 }
             }catch{MessageBox.Show("Повреждены ресурсы WinTool. Установите исходную сборку Lorin.",NameApp);return;}
             Application.EnableVisualStyles();var app=new Island(signal,open);if(args.Length==0)open.Set();
-            try{if(args.Length>0 && args[0]=="--start-fps")app.monitor.side.ToggleFrames();Application.Run();}finally{app.Finish();}
+            try{if(args.Length>0 && args[0]=="--start-fps")app.monitor.side.ToggleFrames();Application.Run();}finally{app.Finish();if(app.resetOnExit)CleanRemoval();}
         }
     }
 }

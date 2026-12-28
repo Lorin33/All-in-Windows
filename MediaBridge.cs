@@ -15,7 +15,7 @@ partial class Island {
             public byte[] artwork;
             public string title="",artist="",source="",id="",message="";
             public int level=-1;
-            public bool playing,seek,previous,next,toggle;
+            public bool playing,seek,previous,next,toggle,canRepeat,canShuffle,repeating,shuffled;
             public double length,position;
             public long stamp=Stopwatch.GetTimestamp();
             public double Elapsed{
@@ -126,6 +126,8 @@ partial class Island {
             var t=new Track{id=s.SourceAppUserModelId,source=Source(s.SourceAppUserModelId,out browser),
                 title=meta.Title??"",artist=meta.Artist??"",playing=info.PlaybackStatus==State.Playing,
                 toggle=ctl.IsPlayPauseToggleEnabled || (info.PlaybackStatus==State.Playing?ctl.IsPauseEnabled:ctl.IsPlayEnabled),
+                canRepeat=ctl.IsRepeatEnabled,canShuffle=ctl.IsShuffleEnabled,
+                repeating=info.AutoRepeatMode==Windows.Media.MediaPlaybackAutoRepeatMode.Track,shuffled=info.IsShuffleActive==true,
                 next=ctl.IsNextEnabled,previous=ctl.IsPreviousEnabled,seek=ctl.IsPlaybackPositionEnabled};
             try{
                 var line=s.GetTimelineProperties();
@@ -139,6 +141,9 @@ partial class Island {
         }
         bool Control(Session s,Track t,Command c){
             if(c.id!=t.id || c.title!=t.title || s==null)return false;
+            if(c.button==6)return t.canShuffle && Await(s.TryChangeShuffleActiveAsync(!t.shuffled));
+            if(c.button==7)return t.canRepeat && Await(s.TryChangeAutoRepeatModeAsync(t.repeating?
+                Windows.Media.MediaPlaybackAutoRepeatMode.None:Windows.Media.MediaPlaybackAutoRepeatMode.Track));
             if(c.button==0)return t.previous && Await(s.TrySkipPreviousAsync());
             if(c.button==2)return t.next && Await(s.TrySkipNextAsync());
             if(c.button==3)return t.seek && t.length>0 && Await(s.TryChangePlaybackPositionAsync(s.GetTimelineProperties().StartTime.Ticks+(long)(c.fraction*t.length*TimeSpan.TicksPerSecond)));

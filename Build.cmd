@@ -4,7 +4,7 @@ cd /d "%~dp0"
 if not exist build mkdir build || exit /b 1
 cd build || exit /b 1
 set "CSC=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-set "FILES=..\Tool.cs ..\Monitor.cs ..\Home.cs ..\Integrations.cs ..\Connections.cs ..\Player.cs ..\GameInfo.cs ..\MediaBridge.cs ..\SessionVolume.cs ..\Updates.cs"
+set "FILES=..\Tool.cs ..\Monitor.cs ..\Home.cs ..\Integrations.cs ..\Connections.cs ..\Player.cs ..\GameInfo.cs ..\MediaBridge.cs ..\SessionVolume.cs ..\Updates.cs ..\Removal.cs"
 if /I "%~1"=="test" goto smoke
 "%CSC%" /nologo /codepage:65001 /out:Mallet.exe ..\Mallet.cs || exit /b 1
 Mallet.exe WinTool.ico || exit /b 1

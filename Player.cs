@@ -17,7 +17,43 @@ partial class Island {
         public int theme,accent,opacity,volume,scale;
         public Point anchor;
         string[] tracks=new string[0];
-        int current;
+        int current,cursor;
+        int[] order=new int[0];
+        readonly Random random=new Random();
+        public bool repeatOne,shuffle;
+        public static int[] TrackOrder(int count,int first,bool shuffled,Random random){
+            var result=new int[count];
+            for(int i=0;i<count;i++)result[i]=i;
+            if(shuffled && count>0){
+                result[first]=0;result[0]=first;
+                for(int i=count-1;i>1;i--){
+                    int j=random.Next(1,i+1);
+                    int temp=result[i];result[i]=result[j];result[j]=temp;
+                }
+            }
+            return result;
+        }
+        void ResetOrder(){
+            order=TrackOrder(tracks.Length,current,shuffle,random);
+            cursor=shuffle?0:current;
+        }
+        public bool Available(int id){return !Remote || (id==6?bridge.Current.canShuffle:bridge.Current.canRepeat);}
+        bool Active(int id){
+            if(Remote)return id==6?bridge.Current.shuffled:bridge.Current.repeating;
+            return id==6?shuffle:repeatOne;
+        }
+        public void Mode(int id){
+            if(!Available(id))return;
+            if(Remote){bridge.Send(id,0);return;}
+            if(id==6){shuffle=!shuffle;ResetOrder();}else repeatOne=!repeatOne;
+            Store();Invalidate();
+        }
+        void EndTrack(){
+            if(Remote || !playing || tracks.Length==0)return;
+            if(repeatOne){audio.Position=TimeSpan.Zero;audio.Play();return;}
+            if(cursor+1<order.Length || loop)MoveTrack(1);
+            else{audio.Stop();playing=false;Invalidate();}
+        }
         readonly MediaBridge bridge=new MediaBridge();
         public int source;
         public bool Remote{get{return source!=0;}}
@@ -78,12 +114,13 @@ partial class Island {
             source=app.Read("PlayerSource",1,0,4);
             enabled=app.Read("PlayerVisible",0,0,1)!=0;above=app.Read("PlayerTop",1,0,1)!=0;
             compact=app.Read("PlayerCompact",0,0,1)!=0;loop=app.Read("PlayerLoop",0,0,1)!=0;
+            shuffle=app.Read("PlayerShuffle",0,0,1)!=0;repeatOne=app.Read("PlayerRepeatOne",0,0,1)!=0;
             volume=app.Read("PlayerVolume",45,0,100);opacity=app.Read("PlayerOpacity",96,25,100);
             scale=app.Read("PlayerScale",100,minScale,maxScale);theme=app.ReadTheme("PlayerTheme",new[]{0,2,3,5,6});accent=app.Read("PlayerAccent",0,0,5);
             var ar=Screen.PrimaryScreen.WorkingArea;
             anchor=new Point(app.Read("PlayerX",ar.Right-390,-50000,50000),app.Read("PlayerY",ar.Top+136,-50000,50000));
             audio.MediaOpened+=delegate{ready=true;Invalidate();};
-            audio.MediaEnded+=delegate{if(loop || current<tracks.Length-1)MoveTrack(1);else{audio.Stop();playing=false;Invalidate();}};
+            audio.MediaEnded+=delegate{EndTrack();};
             audio.MediaFailed+=delegate{ready=playing=false;error="Не удалось воспроизвести файл";Invalidate();};
             unfold.Tick+=delegate{Animate();};
             MediaBridge.Track shown=null;
@@ -102,6 +139,12 @@ partial class Island {
             menu.Items.Add(pickSource);
             menu.Items.Add("Открыть файлы",null,delegate{Pick();});
             menu.Items.Add("Открыть папку или альбом",null,delegate{PickFolder();});
+            foreach(int id in new[]{6,7}){
+                var item=new ToolStripMenuItem(id==6?"Перемешать":"Повторять трек");
+                item.Click+=delegate{Mode(id);};
+                menu.Opening+=delegate{item.Enabled=Available(id);item.Checked=Active(id);};
+                menu.Items.Add(item);
+            }
             menu.Items.Add("Настроить плеер",null,delegate{app.Go(5);});
             menu.Items.Add("Скрыть плеер",null,delegate{enabled=false;Apply();});
             ContextMenuStrip=menu;AllowDrop=true;
@@ -140,11 +183,18 @@ partial class Island {
             string[] list;
             try{list=Playlist(files);}catch(Exception){MessageBox.Show("Не удалось прочитать папку с музыкой.",NameApp);return;}
             if(list.Length==0){MessageBox.Show("Нет поддерживаемых аудиофайлов.",NameApp);return;}
-            tracks=list;current=0;enabled=true;source=0;Apply();MoveTrack(0);
+            tracks=list;current=shuffle?random.Next(list.Length):0;ResetOrder();enabled=true;source=0;Apply();MoveTrack(0);
         }
         void MoveTrack(int delta){
             if(tracks.Length==0){Pick();return;}
-            current=(current+delta+tracks.Length)%tracks.Length;error="";ready=false;
+            if(shuffle && delta>0 && cursor==order.Length-1 && order.Length>1){
+                int first=random.Next(order.Length-1);
+                current=first>=current?first+1:first;ResetOrder();
+            }else{
+                cursor=(cursor+delta+order.Length)%order.Length;
+                current=order[cursor];
+            }
+            error="";ready=false;
             try{audio.Close();audio.Open(new Uri(tracks[current]));audio.Volume=volume/100.0;audio.Play();playing=true;}
             catch{error="Проверьте файл";playing=false;}Invalidate();
         }
@@ -154,6 +204,7 @@ partial class Island {
                 k.SetValue("PlayerSource",source);k.SetValue("PlayerVisible",enabled?1:0);k.SetValue("PlayerTop",above?1:0);
                 k.SetValue("PlayerX",anchor.X);k.SetValue("PlayerY",anchor.Y);
                 k.SetValue("PlayerThemePalette",theme);k.SetValue("PlayerAccent",accent);k.SetValue("PlayerVolume",volume);
+                k.SetValue("PlayerShuffle",shuffle?1:0);k.SetValue("PlayerRepeatOne",repeatOne?1:0);
                 k.SetValue("PlayerScale",scale);k.SetValue("PlayerOpacity",opacity);k.SetValue("PlayerLoop",loop?1:0);k.SetValue("PlayerCompact",compact?1:0);
             }
         }
@@ -178,12 +229,14 @@ partial class Island {
         double LengthSeconds{get{return ready && audio.NaturalDuration.HasTimeSpan?audio.NaturalDuration.TimeSpan.TotalSeconds:0;}}
         static string Stamp(double seconds){return ((int)seconds/60)+":"+((int)seconds%60).ToString("00");}
         Rectangle Btn(int i,double t){
+            if(i==6 || i==7)return new Rectangle(i==6?77:242,76,34,34);
             if(i==3)return new Rectangle(11,10,44,44);
             if(i==4)return new Rectangle(276,13,35,38);
             if(i==5)return new Rectangle(314,12,36,40);
             return new Rectangle(189-(int)Math.Round(73*t)+i*42,13+(int)Math.Round(61*t),38,38);
         }
         int ButtonAt(Point p){
+            if(!compact)for(int j=6;j<=7;j++)if(Btn(j,expansion).Contains(p))return j;
             for(int i=0;i<6;i++)if((i!=4 || !compact) && Btn(i,expansion).Contains(p))return i;
             return -1;
         }
@@ -253,6 +306,12 @@ partial class Island {
                 Fill(g,new Rectangle(18,62,x,4),2,ink);Fill(g,new Rectangle(14+x,60,8,8),4,ink);
                 Txt(g,Stamp(pos),new Rectangle(17,79,80,28),12,muted);
                 Txt(g,Remote && len<=0?"—":Stamp(len),new Rectangle(268,79,74,28),12,muted,false,2);
+                for(int j=6;j<=7;j++){
+                    var box=Btn(j,t);
+                    bool on=Active(j),allowed=Available(j);
+                    if(on || (allowed && !preview && box.Contains(hover)))Fill(g,box,17,Color.FromArgb(fade*(on?44:25)/255,a));
+                    Txt(g,j==6?"\uE8B1":"\uE8ED",box,17,!allowed?Color.FromArgb(fade,C(0x687485)):on?ink:muted,false,1,"Segoe MDL2 Assets");
+                }
                 int level=Level;
                 Txt(g,level==0?"\uE74F":"\uE767",new Rectangle(14,113,26,26),15,level<0?muted:ink,false,1,"Segoe MDL2 Assets");
                 if(level>=0){
@@ -300,7 +359,8 @@ partial class Island {
             int i=ButtonAt(hover);bool level=OnLevel(hover);
             Cursor=i>=0 || level || (!compact && Math.Abs(hover.Y-64)<8)?Cursors.Hand:Cursors.SizeAll;
             string label=level?(Remote?"Громкость приложения в микшере Windows":"Громкость плеера"):
-                i<0?"Переместить · Колесо — громкость":new[]{"Предыдущий","Пуск / пауза","Следующий","Выбрать файлы","Настройки",compact?"Развернуть":"Компактный вид"}[i];
+                i<0?"Переместить · Колесо — громкость":new[]{"Предыдущий","Пуск / пауза","Следующий","Выбрать файлы","Настройки",compact?"Развернуть":"Компактный вид","Перемешать","Повторять трек"}[i];
+            if(i>=6 && !Available(i))label+=" · недоступно у источника";
             if(hint.GetToolTip(this)!=label)hint.SetToolTip(this,label);if(oldButton!=i || seeking)Invalidate();
         }
         protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=new Point(-1,-1);Invalidate();}
@@ -314,6 +374,7 @@ partial class Island {
             if(move){anchor=Location;Apply();return;}
             if(seek){if(Remote)bridge.Send(3,Math.Max(0,Math.Min(1,(p.X-18)/324.0)));return;}
             if(down<0 || down!=ButtonAt(p))return;
+            if(down>=6){Mode(down);return;}
             if(down==5){ToggleCompact();return;}
             if(down==4){app.Go(5);return;}
             if(down==3){Pick();return;}

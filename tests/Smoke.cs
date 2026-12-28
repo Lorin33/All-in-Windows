@@ -30,10 +30,41 @@ partial class Island {
     static IntPtr pointResult;
     public static void SmokeTest(){
         Check(ValidCounter(presentMon),"Embedded PresentMon SHA256");
+        string testName="WinToolTestStop"+Guid.NewGuid().ToString("N");
+        var owner=new EventWaitHandle(false,EventResetMode.AutoReset,testName);
+        var stopWorker=new Thread(delegate(){using(owner){owner.WaitOne(3000);Thread.Sleep(200);}});
+        stopWorker.Start();
+        Check(StopAndWait(testName,4000) && stopWorker.Join(500),"Wait for shell cleanup");
+        Check(StopAndWait(testName,500),"Stop absent instance");
+        string scratch=Directory.CreateDirectory("RemovalTest"+Guid.NewGuid().ToString("N")).FullName;
+        string demo=Path.Combine(scratch,"WinTool.exe");
+        string download=demo+"."+Guid.NewGuid().ToString("N")+".download";
+        File.WriteAllText(download,"partial");
+        File.WriteAllText(demo+".user.download","keep");
+        File.WriteAllText(demo+".previous","keep");
+        ClearUpdates(demo);
+        Check(!File.Exists(download) && File.Exists(demo+".user.download") && File.Exists(demo+".previous"),"Only owned update files");
+        string cache=Path.Combine(scratch,"WinTool");
+        string folderTest=Directory.CreateDirectory(Path.Combine(cache,@"PresentMon\2.6.1")).FullName;
+        File.Copy(presentMon,Path.Combine(folderTest,Path.GetFileName(presentMon)));
+        ExtractResource("License",Path.Combine(folderTest,"LICENSE.txt"));
+        File.WriteAllText(Path.Combine(folderTest,"THIRD_PARTY.txt"),"custom");
+        ClearCache(cache);
+        Check(Directory.GetFiles(folderTest).Length==1 && File.ReadAllText(Path.Combine(folderTest,"THIRD_PARTY.txt"))=="custom","Keep foreign cache files");
+        ExtractResource("Notices",Path.Combine(folderTest,"THIRD_PARTY.txt"));
+        ClearCache(cache);ClearCache(cache);
+        Check(!Directory.Exists(cache),"Remove empty cache, repeat safely");
+        Check(IsOwnStartup("\""+demo+"\" --silent",demo) && !IsOwnStartup(demo+".other",demo),"Match only own startup");
+        using(var key=Registry.CurrentUser.CreateSubKey(runKey))key.SetValue(NameApp,"\""+demo+"\" --silent");
+        ClearOptions(demo);
+        Check(Registry.CurrentUser.OpenSubKey(prefs)==null,"Remove sandbox preferences");
         var albumPath=Directory.CreateDirectory("AlbumTest").FullName;
         foreach(var name in new[]{"10.mp3","2.flac","cover.png","1.wav"})File.WriteAllText(Path.Combine(albumPath,name),"");
         var tracks=Music.Playlist(new[]{albumPath});
         Check(tracks.Length==3 && Path.GetFileName(tracks[1])=="2.flac","Album natural order");
+        var mix=Music.TrackOrder(12,7,true,new Random(42));
+        Check(mix[0]==7 && new System.Collections.Generic.HashSet<int>(mix).Count==12,"Shuffle permutation, preserve current");
+        Check(Music.TrackOrder(1,0,true,new Random())[0]==0 && Music.TrackOrder(0,0,true,new Random()).Length==0,"Tiny playlists");
         var task=new Rectangle(0,1040,1920,40);
         var parent=new Rectangle(392,1040,1200,40);
         Check(GroupLeft(task,parent,392,500,165,true)==514 && GroupLeft(task,parent,392,500,165,false)==165,"Wide search and left alignment");
@@ -73,6 +104,29 @@ partial class Island {
         }
         try{
             var app=(Island)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Island));
+            foreach(string field in new[]{"offsets","prefixButtons","pinnedPrefix"}){
+                var member=typeof(Island).GetField(field,BindingFlags.NonPublic|BindingFlags.Instance);
+                member.SetValue(app,Activator.CreateInstance(member.FieldType));
+            }
+            using(var strip=new Form{FormBorderStyle=FormBorderStyle.None,Opacity=.01,ShowInTaskbar=false,Size=new Size(1200,40)}){
+                var startButton=new Panel{Bounds=new Rectangle(0,0,48,40)};
+                var searchBox=new Panel{Bounds=new Rectangle(48,0,344,40)};
+                var viewButton=new Panel{Bounds=new Rectangle(392,0,48,40)};
+                strip.Controls.AddRange(new Control[]{viewButton,startButton,searchBox});
+                strip.Show();Pump(30);
+                var rect=Rect(strip.Handle);
+                int prefix=app.ReadPrefix(strip.Handle,rect,rect.Left+440);
+                Check(prefix==440 && app.prefixButtons.Count==3 && app.prefixButtons[1]==searchBox.Handle,"Order Start, full search, Task View by position");
+                int left=210;
+                foreach(var h in app.prefixButtons){
+                    app.pinnedPrefix[h]=left;app.MoveButton(h,rect,left);left+=Rect(h).Width;
+                }
+                Pump(50);
+                Check(startButton.Left==210 && searchBox.Left==258 && viewButton.Left==602 && app.ReadPrefix(strip.Handle,rect,rect.Left+440)==440,"Keep full search group together after move");
+                app.RestoreButtons();Pump(50);
+                Check(startButton.Left==0 && searchBox.Left==48 && viewButton.Left==392,"Restore native search group");
+                app.pinnedPrefix.Clear();app.prefixButtons.Clear();
+            }
             app.showVPN=app.showZap=app.groupTray=app.background=app.folderMode=true;
             app.iconScale=100;app.folderScale=100;app.cols=4;app.alpha=88;
             app.background=false;
@@ -168,7 +222,11 @@ partial class Island {
             try{
                 Pump(130);
                 Check(p.theme==3 && m.theme==2,"Legacy palette migration");
+                ClickTest(p,94,93);ClickTest(p,259,93);
+                Check(p.shuffle && p.repeatOne && app.Read("PlayerShuffle",0,0,1)==1 && app.Read("PlayerRepeatOne",0,0,1)==1,"Shuffle and repeat controls");
                 Snap(p,"expanded");
+                ClickTest(p,94,93);ClickTest(p,259,93);
+                Check(!p.shuffle && !p.repeatOne,"Disable modes independently");
                 using(var b=new Bitmap(140,90))
                 using(var buf=new MemoryStream()){
                     using(var g=Graphics.FromImage(b))g.Clear(Color.Coral);
@@ -246,7 +304,7 @@ partial class Island {
                     bool inert=true;
                     for(int x=245;x<786;x+=6)inert &= find.Invoke(form,new object[]{new Point(x,135)})==null;
                     Check(inert,"Taskbar preview has no actions");
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.14")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.17")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
                     app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){
