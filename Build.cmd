@@ -13,6 +13,7 @@ call :sign WinTool.exe || exit /b 1
 makecab.exe /D CompressionType=MSZIP WinTool.exe island.cab >nul || exit /b 1
 cscript.exe //nologo ..\ToolPackage.vbs || exit /b 1
 call :sign WinTool.msi || exit /b 1
+cscript.exe //nologo ..\ToolPackage.vbs publish || exit /b 1
 exit /b 0
 
 :smoke

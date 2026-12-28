@@ -1,7 +1,16 @@
 Option Explicit
-Dim inst,db,si,fso,sz
+Dim inst,db,si,fso,sz,fileVersion,version
 Set inst=CreateObject("WindowsInstaller.Installer")
 Set fso=CreateObject("Scripting.FileSystemObject")
+fileVersion=fso.GetFileVersion("WinTool.exe")
+version=Left(fileVersion,InStrRev(fileVersion,".")-1)
+If WScript.Arguments.Count>0 Then
+ If WScript.Arguments(0)="publish" Then
+  fso.CopyFile "WinTool.msi","WinTool-Setup-" & version & ".msi",True
+  WScript.Echo "WinTool-Setup-" & version & ".msi"
+  WScript.Quit 0
+ End If
+End If
 sz=fso.GetFile("WinTool.exe").Size
 Set db=inst.OpenDatabase(fso.GetAbsolutePathName("WinTool.msi"),3)
 Sub Sql(s)
@@ -26,8 +35,8 @@ End Sub
 Sql "CREATE TABLE `Property` (`Property` CHAR(72) NOT NULL, `Value` CHAR(0) NOT NULL PRIMARY KEY `Property`)"
 Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductCode', '{A9206909-DFBA-45CD-B5EC-B2D835A634D2}')"
 Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('UpgradeCode', '{DF83DB8D-F192-4BB9-9528-C4CDEB0201E6}')"
-Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductName', 'WinTool')"
-Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductVersion', '1.10.18')"
+Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductName', 'WinTool " & version & "')"
+Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductVersion', '" & version & "')"
 Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductLanguage', '1033')"
 Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('Manufacturer', 'Lorin')"
 Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ARPNOMODIFY', '1')"
@@ -47,7 +56,7 @@ Sql "INSERT INTO `Feature` (`Feature`, `Title`, `Display`, `Level`, `Directory_`
 Sql "CREATE TABLE `FeatureComponents` (`Feature_` CHAR(38) NOT NULL, `Component_` CHAR(72) NOT NULL PRIMARY KEY `Feature_`, `Component_`)"
 Sql "INSERT INTO `FeatureComponents` (`Feature_`, `Component_`) VALUES ('Main', 'Island')"
 Sql "CREATE TABLE `File` (`File` CHAR(72) NOT NULL, `Component_` CHAR(72) NOT NULL, `FileName` CHAR(255) NOT NULL LOCALIZABLE, `FileSize` LONG NOT NULL, `Version` CHAR(72), `Language` CHAR(20), `Attributes` SHORT, `Sequence` SHORT NOT NULL PRIMARY KEY `File`)"
-Sql "INSERT INTO `File` (`File`, `Component_`, `FileName`, `FileSize`, `Version`, `Attributes`, `Sequence`) VALUES ('WinTool.exe', 'Island', 'WinTool.exe', " & sz & ", '1.10.18.0', 512, 1)"
+Sql "INSERT INTO `File` (`File`, `Component_`, `FileName`, `FileSize`, `Version`, `Attributes`, `Sequence`) VALUES ('WinTool.exe', 'Island', 'WinTool.exe', " & sz & ", '" & fileVersion & "', 512, 1)"
 Sql "CREATE TABLE `Media` (`DiskId` SHORT NOT NULL, `LastSequence` LONG NOT NULL, `DiskPrompt` CHAR(64) LOCALIZABLE, `Cabinet` CHAR(255), `VolumeLabel` CHAR(32), `Source` CHAR(72) PRIMARY KEY `DiskId`)"
 Sql "INSERT INTO `Media` (`DiskId`, `LastSequence`, `Cabinet`) VALUES (1, 1, '#island.cab')"
 Sql "CREATE TABLE `Shortcut` (`Shortcut` CHAR(72) NOT NULL, `Directory_` CHAR(72) NOT NULL, `Name` CHAR(128) NOT NULL LOCALIZABLE, `Component_` CHAR(72) NOT NULL, `Target` CHAR(72) NOT NULL, `Arguments` CHAR(255), `Description` CHAR(255) LOCALIZABLE, `Hotkey` SHORT, `Icon_` CHAR(72), `IconIndex` SHORT, `ShowCmd` SHORT, `WkDir` CHAR(72) PRIMARY KEY `Shortcut`)"
@@ -83,10 +92,10 @@ PutBlob "INSERT INTO `_Streams` (`Name`,`Data`) VALUES ('island.cab',?)","island
 Set si=db.SummaryInformation(20)
 si.Property(1)=1252
 si.Property(2)="Installation Database"
-si.Property(3)="WinTool"
+si.Property(3)="WinTool " & version
 si.Property(4)="Lorin"
 si.Property(7)="Intel;1033"
-si.Property(9)="{178B00F9-3756-46D0-97AC-B7B07CD7B5DF}"
+si.Property(9)="{87CF5740-A94C-4745-8D6D-F5175273F011}"
 si.Property(14)=200
 si.Property(15)=10
 si.Persist

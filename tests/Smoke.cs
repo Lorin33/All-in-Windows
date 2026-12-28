@@ -104,7 +104,7 @@ partial class Island {
         }
         try{
             var app=(Island)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Island));
-            foreach(string field in new[]{"offsets","prefixButtons","pinnedPrefix","collapsed"}){
+            foreach(string field in new[]{"offsets","prefixButtons","pinnedPrefix","collapsed","prefixRegions"}){
                 var member=typeof(Island).GetField(field,BindingFlags.NonPublic|BindingFlags.Instance);
                 member.SetValue(app,Activator.CreateInstance(member.FieldType));
             }
@@ -136,6 +136,19 @@ partial class Island {
                 foreach(var button in app.pinnedPrefix)app.MoveButton(button.Key,rect,button.Value);
                 Pump(50);
                 Check(startButton.Left==210 && app.glassX==258 && app.listX==306 && viewButton.Right<=0 && searchBox.Right<=0,"Magnifier slot, no Task View gap");
+                app.current=strip.Handle;
+                app.SyncPrefixMasks();
+                searchBox.Left=48;viewButton.Left=392;startButton.Left=0;
+                Pump(30);
+                var probe=CreateRectRgn(0,0,0,0);
+                try{
+                    Check(GetWindowRgn(searchBox.Handle,probe)==1 && GetWindowRgn(viewButton.Handle,probe)==1,"Start cannot expose repositioned controls");
+                    SetWindowRgn(searchBox.Handle,zero,true);
+                    app.SyncPrefixMasks();
+                    Check(GetWindowRgn(searchBox.Handle,probe)==1,"Reapply search mask when Explorer clears it");
+                    foreach(var h in new System.Collections.Generic.List<IntPtr>(app.prefixRegions.Keys))app.ReleasePrefixMask(h);
+                    Check(GetWindowRgn(searchBox.Handle,probe)==0 && GetWindowRgn(viewButton.Handle,probe)==0,"Remove masks on exit");
+                }finally{DeleteObject(probe);}
                 using(var glass=new TraySurface(true,true)){
                     glass.Place(new Rectangle(rect.Left+265,rect.Top+3,34,34),strip.Handle,Color.FromArgb(21,46,53),100,false);
                     Pump(50);Snap(glass,"search");
@@ -322,7 +335,7 @@ partial class Island {
                     bool inert=true;
                     for(int x=245;x<786;x+=6)inert &= find.Invoke(form,new object[]{new Point(x,135)})==null;
                     Check(inert,"Taskbar preview has no actions");
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.18")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.19")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
                     app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){

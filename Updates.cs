@@ -93,7 +93,7 @@ partial class Island {
                 Version version=ReleaseVersion(rel.tag_name);
                 if(rel.draft || rel.prerelease || version==null)throw new InvalidDataException();
                 result.available=version;
-                if(version<=RunningVersion){result.message="Установлена актуальная версия";return;}
+                if(version<=RunningVersion){result.message="Установлена версия "+RunningVersion.ToString(3);return;}
                 result.message="Доступна версия "+version.ToString(3);
                 if(!autoUpdate && (!manualInstall || requested!=version))return;
                 var file=Array.Find(rel.assets??new ReleaseFile[0],x=>x.name=="WinTool.exe");
@@ -101,6 +101,7 @@ partial class Island {
                     result.message="Нет EXE или контрольной суммы";return;
                 }
                 temp=exe+"."+Guid.NewGuid().ToString("N")+".download";
+                updateStatus="Загрузка WinTool "+version.ToString(3)+"…";
                 if(!FetchVerified(temp,rel.tag_name,file,version)){
                     result.message="Ошибка проверки файла обновления";return;
                 }

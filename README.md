@@ -4,7 +4,7 @@
 
 ## Установка
 
-[Скачать установщик](https://github.com/Lorin33/WinTool/releases/latest/download/WinTool-Setup.msi) · [Скачать EXE](https://github.com/Lorin33/WinTool/releases/latest/download/WinTool.exe) · [Все релизы](https://github.com/Lorin33/WinTool/releases)
+[Скачать установщик](https://github.com/Lorin33/WinTool/releases/download/v1.10.19/WinTool-Setup-1.10.19.msi) · [Скачать EXE](https://github.com/Lorin33/WinTool/releases/latest/download/WinTool.exe) · [Все релизы](https://github.com/Lorin33/WinTool/releases)
 
 - **WinTool-Setup.msi** устанавливает приложение для текущего пользователя.
 - **WinTool.exe** запускает приложение без установки.
@@ -21,6 +21,12 @@
 - FPS активного окна и задержка TCP или пинг до выбранного адреса.
 
 Для подключения VPN и Zapret нужны отдельно установленные программы. Клиенты, профили и настройки в релиз не входят.
+
+## Версия 1.10.19
+
+- При открытии «Пуска» WinTool сохраняет компактный поиск и скрывает кнопку представления задач при перестроении панели Windows.
+- Номер версии отображается в имени установщика, названии пакета MSI и статусе обновления.
+- Для установки выберите WinTool-Setup-1.10.19.msi. Файл WinTool-Setup.msi идентичен ему и сохранён для совместимости со старыми ссылками.
 
 ## Версия 1.10.18
 

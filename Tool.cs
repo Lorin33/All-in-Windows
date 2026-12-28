@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyCompany("Lorin")]
 [assembly:System.Reflection.AssemblyProduct("WinTool")]
 [assembly:System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly:System.Reflection.AssemblyVersion("1.10.18.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.10.18.0")]
+[assembly:System.Reflection.AssemblyVersion("1.10.19.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.10.19.0")]
 
 partial class Island : Form {
     static IntPtr zero=IntPtr.Zero;
@@ -771,6 +771,7 @@ partial class Island : Form {
         if(hook!=locationHook || paused || updating || h==zero || obj!=0 || child!=0)return;
         if(h==pinnedList || h==listParent)spanAge.Reset();
         if(h==nativeTray && trayPin>0)AlignOne(h,current,Rect(current).Left+trayPin);
+        if(prefixRegions.ContainsKey(h))MaskPrefix(h);
         if(pinnedPrefix.ContainsKey(h) || h==pinnedList || h==listParent)AlignGroup();
     }
     void AlignGroup(){
@@ -797,7 +798,7 @@ partial class Island : Form {
         if(open.WaitOne(0))Settings();
         if(paused)return;
         if(folded || trayFocused || cycle==0)CheckTrayFocus();
-        if(locationHook==zero || cycle==0)AlignGroup();
+        if(shellOpen || locationHook==zero || cycle==0)AlignGroup();
         IntPtr active=GetForegroundWindow();
         bool top=current!=zero && (GetWindowLong(current,-20)&8)!=0;
         bool popup=groupTray && OverflowVisible();
@@ -816,6 +817,7 @@ partial class Island : Form {
     }
     public void Restore(){
         if(locationHook!=zero){UnhookWinEvent(locationHook);locationHook=zero;}
+        foreach(var h in new List<IntPtr>(prefixRegions.Keys))ReleasePrefixMask(h);
         magnifier.Hide();collapsed.Clear();wideSearch=zero;glassX=-1;
         pinnedPrefix.Clear();prefixButtons.Clear();pinnedList=listParent=zero;
         lastQuickBar=Rectangle.Empty;spanAge.Reset();pendingTotal=lastTotal=0;
@@ -876,6 +878,35 @@ partial class Island : Form {
         keybd_event(0x53,0,2,UIntPtr.Zero);
         keybd_event(0x5b,0,3,UIntPtr.Zero);
     }
+    // Start can put the native controls back in view before the task list
+    // has a measurable width. Keep their original regions until restore.
+    readonly Dictionary<IntPtr,IntPtr> prefixRegions=new Dictionary<IntPtr,IntPtr>();
+    void ReleasePrefixMask(IntPtr h){
+        IntPtr saved;
+        if(!prefixRegions.TryGetValue(h,out saved))return;
+        if(IsWindow(h) && GetParent(h)==current && SetWindowRgn(h,saved,true)!=0)saved=zero;
+        if(saved!=zero)DeleteObject(saved);
+        prefixRegions.Remove(h);
+    }
+    void MaskPrefix(IntPtr h){
+        if(!IsWindow(h) || GetParent(h)!=current)return;
+        var empty=CreateRectRgn(0,0,0,0);
+        if(empty==zero)return;
+        int kind=GetWindowRgn(h,empty);
+        if(kind==1){DeleteObject(empty);return;}
+        if(!prefixRegions.ContainsKey(h)){
+            prefixRegions[h]=kind==0?zero:empty;
+            if(kind!=0)empty=CreateRectRgn(0,0,0,0);
+        }else if(kind!=0){
+            DeleteObject(empty);empty=CreateRectRgn(0,0,0,0);
+        }
+        if(empty!=zero && SetWindowRgn(h,empty,true)==0)DeleteObject(empty);
+    }
+    void SyncPrefixMasks(){
+        foreach(var h in new List<IntPtr>(prefixRegions.Keys))
+            if(!IsWindow(h) || GetParent(h)!=current || (IsWindowVisible(h) && !collapsed.Contains(h)))ReleasePrefixMask(h);
+        foreach(var h in collapsed)MaskPrefix(h);
+    }
     readonly HashSet<IntPtr> collapsed=new HashSet<IntPtr>();
     IntPtr wideSearch;
     int glassX=-1,glassWidth,removedWidth;
@@ -883,7 +914,7 @@ partial class Island : Form {
         if(cls=="TaskViewButton" || name.StartsWith("Представление задач",StringComparison.OrdinalIgnoreCase) ||
            name.StartsWith("Просмотр задач",StringComparison.OrdinalIgnoreCase) ||
            name.StartsWith("Task View",StringComparison.OrdinalIgnoreCase))return 2;
-        if(width>unit*2 && (cls=="TrayButton" || cls=="TrayDummySearchControl" || cls=="SearchBox" ||
+        if(width>unit*2 && (cls=="Windows.UI.Composition.DesktopWindowContentBridge" || cls=="TrayButton" || cls=="TrayDummySearchControl" || cls=="SearchBox" ||
             cls=="SearchBoxControl" || name.StartsWith("Поиск",StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith("Search",StringComparison.OrdinalIgnoreCase)))return 1;
         return 0;
@@ -898,6 +929,7 @@ partial class Island : Form {
             GetWindowText(h,title,title.Capacity);
             int size=Rect(h).Width;
             int mode=PrefixMode(cls,title.ToString(),size,height);
+            if(mode==0 && prefixRegions.ContainsKey(h) && title.Length==0 && size>height*2)mode=1;
             if(mode==0)continue;
             collapsed.Add(h);removedWidth+=size;
             if(mode==1 && wideSearch==zero)wideSearch=h;
@@ -946,10 +978,20 @@ partial class Island : Form {
         var sw=Child(rebar,"MSTaskSwWClass");if(sw==zero)return;
         var list=Child(sw,"MSTaskListWClass");if(list==zero)return;
         var parent=Rect(sw);var box=Rect(list);
-        int width=TaskWidth(list,box);if(width<=0 || width>parent.Width || Rect(list)!=box)return;
         int originalWidth=ReadPrefix(bar,r,parent.Left);
         int prefix=CompactPrefix(originalWidth,r.Height);
+        SyncPrefixMasks();
+        if(shellOpen)AlignGroup();
+        int width=TaskWidth(list,box);
+        if(width<=0 || width>parent.Width || Rect(list)!=box){
+            if(wideSearch!=zero && glassX>=0)PlaceSearch(r,bar);
+            return;
+        }
         bool nativeStrip=parent.Left-r.Left>originalWidth+4 && collapsed.Count==0;
+        if(nativeStrip && shellOpen && pinnedPrefix.Count>0){
+            // Do not restore the stock layout during Explorer's transient rebuild.
+            AlignGroup();return;
+        }
         if(nativeStrip){
             if(pinnedPrefix.Count>0){
                 pinnedPrefix.Clear();pinnedList=zero;RestoreButtons();FlushShell(bar);
