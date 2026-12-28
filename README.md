@@ -1,16 +1,50 @@
 # WinTool
 
-Утилита для Windows 10 x64 от Lorin и tapokhd. Центрирует панель задач, собирает системные значки в сворачиваемую группу и добавляет плавающие виджеты.
+[MIT](LICENSE) · Windows 10 x64
+
+WinTool от Lorin и tapokhd группирует кнопки панели задач, меняет значки папок рабочего стола и выводит поверх окон плеер и мониторинг.
+
+**[Скачать установщик](https://github.com/Lorin33/WinTool/releases/latest/download/WinTool-Setup.msi)** · [Переносной EXE](https://github.com/Lorin33/WinTool/releases/latest/download/WinTool.exe) · [Все релизы](https://github.com/Lorin33/WinTool/releases)
+
+![Группировка кнопок панели задач и настройка прозрачности](docs/screenshots/taskbar.png)
+
+<details>
+<summary>Настройка папок и очередь плеера</summary>
+
+![Выбор цвета и размера папок](docs/screenshots/folders.png)
+
+![Компактный плеер с раскрытой очередью](docs/screenshots/queue.png)
+
+</details>
 
 ## Установка
 
-[Скачать установщик](https://github.com/Lorin33/WinTool/releases/download/v1.10.30/WinTool-Setup-1.10.30.msi) · [Скачать EXE](https://github.com/Lorin33/WinTool/releases/latest/download/WinTool.exe) · [Все релизы](https://github.com/Lorin33/WinTool/releases)
+Выберите один вариант. MSI установит приложение для текущего пользователя. EXE запускается без установки. Перед заменой EXE завершите WinTool через меню в трее.
 
-- **WinTool-Setup.msi** устанавливает приложение для текущего пользователя.
-- **WinTool.exe** запускает приложение без установки.
-- **SHA256SUMS.txt** содержит контрольные суммы обоих файлов.
+## Проверка SHA256
 
-Требуется .NET Framework 4.8. Сборка не подписана. Настройки доступны через значок WinTool в системном трее. Перед заменой EXE завершите WinTool через его меню.
+Скачайте файл программы и `SHA256SUMS.txt` из [одного релиза](https://github.com/Lorin33/WinTool/releases/latest). Откройте PowerShell в папке загрузки. В первой строке укажите точное имя скачанного файла, например `WinTool.exe` или `WinTool-Setup.msi`.
+
+```powershell
+$file = 'WinTool-Setup-1.10.30.msi'
+$rows = @(Get-Content -LiteralPath '.\SHA256SUMS.txt' -ErrorAction Stop |
+    Where-Object { ($_ -split '\s+', 2)[1] -eq $file })
+if ($rows.Count -ne 1) { throw 'Проверьте имя файла и версию релиза' }
+$expected = ($rows[0] -split '\s+', 2)[0]
+$actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
+if ($actual -ne $expected) { throw 'SHA256 не совпадает. Не запускайте файл.' }
+"SHA256 совпадает для $file"
+```
+
+Совпадение хеша подтверждает соответствие файла опубликованной сумме. Это не цифровая подпись и не гарантия отсутствия предупреждения SmartScreen.
+
+## Известные ограничения
+
+- Поддерживается только Windows 10 x64 с .NET Framework 4.8.
+- Официальные EXE и MSI версии 1.10.30 не подписаны. Windows может предупредить о неизвестном издателе.
+- В эксклюзивном полноэкранном режиме виджеты могут скрываться за игрой. Попробуйте безрамочный оконный режим.
+- Для FPS может понадобиться разрешение администратора. Задержка TCP может отличаться от пинга, который показывает игра.
+- WinTool не заменяет чужие настройки в существующих файлах `desktop.ini`.
 
 ## Возможности
 
@@ -69,4 +103,8 @@ Windows 10 x64, .NET Framework 4.8 с WPF, WinMetadata, Windows Script Host и m
     .\Build.cmd test
     .\Build.cmd
 
-Тесты открывают временные окна и используют отдельный раздел реестра. Результат сборки находится в build\WinTool.exe и build\WinTool.msi. Исходный код опубликован для просмотра. Отдельная лицензия на код WinTool не предоставлена.
+Тесты открывают временные окна и используют отдельный раздел реестра. Результат сборки находится в build\WinTool.exe и build\WinTool.msi.
+
+## Лицензия
+
+Собственный код WinTool распространяется по [лицензии MIT](LICENSE). При распространении копий сохраняйте уведомление об авторских правах и текст лицензии. Для [PresentMon](PresentMon/LICENSE.txt) и [его сторонних компонентов](PresentMon/THIRD_PARTY.txt) действуют их собственные условия.
