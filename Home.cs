@@ -84,7 +84,7 @@ partial class Island {
             fade=1;dy=0;direction=index>tab?1:-1;
             if(reduced){motion.Stop();tab=index;nav=index;SeeTab();LoadPage();Invalidate();return;}
             var frame=new Bitmap(vw,vh);
-            using(var g=Graphics.FromImage(frame))using(var pe=new PaintEventArgs(g,new Rectangle(0,0,vw,vh)))PaintWindows(pe);
+            using(var g=Graphics.FromImage(frame))using(var pe=new PaintEventArgs(g,new Rectangle(0,0,vw,vh))){g.TranslateTransform(-(extraX/2),-(extraY/2));PaintWindows(pe);}
             previous=frame;fade=0;from=nav;tab=index;SeeTab();dy=13*direction;watch.Restart();motion.Start();LoadPage();Invalidate();
         }
         void Hit(Rectangle r,Action act){if(r.X>204 && r.Y>73)r.Y+=dy;hits.Add(new KeyValuePair<Rectangle,Action>(r,act));}
@@ -187,7 +187,7 @@ partial class Island {
                 frames.Interval=quiet?65:animating?15:33;
                 if(animating)Invalidate();
                 else if(HideAd)frames.Stop();
-                else if(paintedFrame!=BannerIndex)Invalidate(Rectangle.Ceiling(new RectangleF(LeftPad+14*Zoom,TopPad+427*Zoom,176*Zoom,99*Zoom)));
+                else if(paintedFrame!=BannerIndex)Invalidate(Rectangle.Ceiling(new RectangleF(14*Zoom,427*Zoom,176*Zoom,99*Zoom)));
             };
             Deactivate+=delegate{popup=null;Invalidate();};
         }
@@ -304,7 +304,7 @@ partial class Island {
         void Section(Graphics g,int y,int h){Fill(g,new Rectangle(234,y,558,h),18,card);}
         void WindowButtons(Graphics g){
             for(int i=-1;i<2;i++){
-                int j=i;var r=new Rectangle(734+i*40+(int)(LeftPad/Zoom),20-(int)(TopPad/Zoom),36,36);
+                int j=i;var r=new Rectangle(734+i*40+extraX,20,36,36);
                 if(r.Contains(pointer))Fill(g,r,10,i==1?C(0x99394c):C(0x343d4a));
                 Txt(g,i==1?"\uE8BB":i==-1?"\uE921":full?"\uE923":"\uE922",r,13,white,false,1,"Segoe MDL2 Assets");
                 Hit(r,delegate{if(j==1)Close();else if(j==0)Expand(false);else if(closeToTray)Hide();else WindowState=FormWindowState.Minimized;});
@@ -316,7 +316,7 @@ partial class Island {
             long now=loop.ElapsedMilliseconds;
             switchStep=1-Math.Exp(-(switching?Math.Min(80,now-lastSwitchFrame):16)/54.0);
             lastSwitchFrame=now;
-            switching=false;hits.Clear();g.Clear(bg);using(var brush=new SolidBrush(side))g.FillRectangle(brush,-LeftPad/Zoom,-TopPad/Zoom,204+LeftPad/Zoom,vh+2*TopPad/Zoom);
+            switching=false;hits.Clear();g.Clear(bg);using(var brush=new SolidBrush(side))g.FillRectangle(brush,0,0,204,vh+extraY);
             PaintBrand(g,false);
             Txt(g,"НАСТРОЙКИ",new Rectangle(24,91,170,28),12,muted,true);
             var navState=g.Save();g.SetClip(new Rectangle(0,127,204,navHeight));
@@ -338,7 +338,8 @@ partial class Island {
             Txt(g,app.paused?"Панель на паузе":"Панель активна",new Rectangle(37,536,160,32),14,white);
             Txt(g,"WinTool   /   "+RunningVersion.ToString(3),new Rectangle(20,566,163,24),13,muted);
             if(app.Outdated)Txt(g,"Старая версия",new Rectangle(20,587,165,22),13,C(0xffc279),true);
-            Txt(g,tabs[tab],new Rectangle(232,19,440,48),28,white,true);
+            Txt(g,tabs[tab],new Rectangle(232+extraX/2,19+extraY/2,440,48),28,white,true);
+            var content=g.Save();g.TranslateTransform(extraX/2,extraY/2);
             var st=g.Save();g.SetClip(new Rectangle(210,73,609,544));g.TranslateTransform(0,dy);
             if(tab==0)BarPage(g);else if(tab==1){if(gamePage)GamePage(g);else MonitorPage(g);}else if(tab==2)VpnPage(g);else if(tab==3)ZapPage(g);else if(tab==4)FolderPage(g);else if(tab==5)PlayerPage(g);else if(tab==6)AppPage(g);else AboutPage(g);
             g.Restore(st);
@@ -348,7 +349,7 @@ partial class Island {
                     g.DrawImage(previous,new Rectangle(211,73,603,539),211,73,603,539,GraphicsUnit.Pixel,attr);
                 }
             }
-            PaintOptions(g);if(switching || popup!=null)frames.Interval=quiet?65:15;if(!frames.Enabled)SyncTimers();
+            PaintOptions(g);g.Restore(content);if(switching || popup!=null)frames.Interval=quiet?65:15;if(!frames.Enabled)SyncTimers();
             if(ClientSize==new Size(vw,vh))using(var border=Round(new Rectangle(1,1,vw-3,vh-3),36))
             using(var pen=new Pen(C(0x384050)))g.DrawPath(pen,border);
         }
@@ -518,20 +519,15 @@ partial class Island {
             Section(g,362,59);
             Txt(g,app.updateStatus??"Проверка обновлений",new Rectangle(253,373,322,35),13,app.Outdated?mint:muted);
             Button(g,577,373,196,app.updateBusy?"Проверяю…":app.Outdated && !app.updated?"Обновить":"Проверить",delegate{app.CheckReleases(app.Outdated);},false,36);
-            Button(g,234,430,320,"Выйти и вернуть панель",app.Quit);
-            Button(g,564,430,228,installedCopy?"Удалить All in Windows…":"Сбросить и выйти…",app.Uninstall);
+            Button(g,234,430,558,"Выйти и вернуть панель",app.Quit);
             Section(g,478,61);
             Txt(g,"Спонсор проекта",new Rectangle(256,481,277,25),13,muted);
             Txt(g,"21VPN",new Rectangle(256,500,258,32),19,white,true);
             Button(g,520,489,245,"Открыть в Telegram",SponsorLink);
             Section(g,548,66);
-            Txt(g,"Удаление All in Windows",new Rectangle(256,549,290,31),16,C(0xff9fa9),true);
-            Txt(g,"Будут удалены ярлыки и настройки.",new Rectangle(256,576,327,30),14,muted);
-            Button(g,576,562,190,"Удалить All in Windows…",delegate{
-                if(MessageBox.Show(this,"Удалить All in Windows, его ярлыки и настройки? VPN-клиент, Zapret и ваши файлы останутся на компьютере.",NameApp,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-                try{System.Diagnostics.Process.Start(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),"/x {A9206909-DFBA-45CD-B5EC-B2D835A634D2}");}
-                catch(Exception e){MessageBox.Show(e.Message,NameApp);}
-            });
+            Txt(g,installedCopy?"Удаление All in Windows":"Сброс All in Windows",new Rectangle(256,549,290,31),16,C(0xff9fa9),true);
+            Txt(g,installedCopy?"Будут удалены ярлыки и настройки.":"Будут удалены настройки приложения.",new Rectangle(256,576,315,30),14,muted);
+            Button(g,570,562,206,installedCopy?"Удалить All in Windows…":"Сбросить и выйти…",app.Uninstall);
         }
         const string bot="https://t.me/DvaOdinVPN_bot?start=ad_laPe7RRj";
         void SponsorLink(){
@@ -586,7 +582,7 @@ partial class Island {
             var box=new Rectangle(234,83,558,92);
             using(var path=Round(box,36))using(var fill=new LinearGradientBrush(box,C(0x194547),C(0x272944),18f))g.FillPath(fill,path);
             Fill(g,new Rectangle(254,102,54,54),16,C(0x17232e));
-            g.DrawIcon(Icon,new Rectangle(265,113,32,32));
+            DrawHammer(g,box.X+47,box.Y+46,34,white);
             Txt(g,"All in Windows",new Rectangle(321,92,275,42),29,white,true);
             Txt(g,"Версия "+RunningVersion.ToString(3)+(app.Outdated?" · Старая версия":""),new Rectangle(323,132,264,27),14,mint);
             Fill(g,new Rectangle(620,109,144,40),12,Color.FromArgb(23,255,255,255));
@@ -663,9 +659,8 @@ partial class Island {
             Section(g,474,126);
             string note=app.testStatus!=""?app.testStatus:flowNote!=""?flowNote:quality.best!=null?"Лучший результат · "+quality.best:Path.GetDirectoryName(app.zap);
             Txt(g,note,new Rectangle(252,481,520,36),14,muted);
-            Button(g,254,535,140,"Папка",app.OpenZapFolder);
-            Button(g,405,535,204,app.testingFlow?"Идёт тест…":"Проверить все BAT",delegate{if(flow==null)PickFile(false);else if(!updatingIp)app.RunQuality(flow);});
-            Button(g,620,535,150,"service.bat",delegate{if(app.zapReady)Launch(Path.Combine(Path.GetDirectoryName(app.zap),"service.bat"),"",true);else PickFile(false);});
+            Button(g,256,535,250,app.testingFlow?"Идёт тест…":"Проверить все BAT",delegate{if(flow==null)PickFile(false);else if(!updatingIp)app.RunQuality(flow);});
+            Button(g,516,535,250,"service.bat",delegate{if(app.zapReady)Launch(Path.Combine(Path.GetDirectoryName(app.zap),"service.bat"),"",true);else PickFile(false);});
         }
         void Scan(HappRow choice,bool connect,bool passive=false){
             if(loading || !app.happReady)return;

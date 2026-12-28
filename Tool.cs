@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyCompany("Lorin")]
 [assembly:System.Reflection.AssemblyProduct("All in Windows")]
 [assembly:System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly:System.Reflection.AssemblyVersion("1.10.36.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.10.36.0")]
+[assembly:System.Reflection.AssemblyVersion("1.10.38.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.10.38.0")]
 
 partial class Island : Form {
     static IntPtr zero=IntPtr.Zero;

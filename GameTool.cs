@@ -45,10 +45,10 @@ partial class Island {
             motion.Stop();dy=0;nav=tab;fade=1;
             if(previous!=null){previous.Dispose();previous=null;}
             if(reduced){FinishMode(!inGame);return;}
-            windowsFrame=new Bitmap(vw,vh);
+            windowsFrame=new Bitmap(vw+extraX,vh+extraY);
             using(var g=Graphics.FromImage(windowsFrame))
             using(var pe=new PaintEventArgs(g,ClientRectangle))PaintWindows(pe);
-            gameFrame=new Bitmap(vw,vh);
+            gameFrame=new Bitmap(vw+extraX,vh+extraY);
             using(var g=Graphics.FromImage(gameFrame))PaintGame(g);
             hits.Clear();Hit(brand,ToggleMode);
             inGame=!inGame;modeTimer.Interval=quiet?30:15;
@@ -58,11 +58,19 @@ partial class Island {
         bool full;
         Rectangle normal;
         float Zoom{get{return Math.Max(.1f,Math.Min(ClientSize.Width/(float)vw,ClientSize.Height/(float)vh));}}
-        float LeftPad{get{return (ClientSize.Width-vw*Zoom)/2;}}
-        float TopPad{get{return (ClientSize.Height-vh*Zoom)/2;}}
-        Point Logical(Point p){return new Point((int)Math.Floor((p.X-LeftPad)/Zoom),(int)Math.Floor((p.Y-TopPad)/Zoom));}
+        int extraX{get{return Math.Max(0,(int)Math.Round(ClientSize.Width/Zoom)-vw);}}
+        int extraY{get{return Math.Max(0,(int)Math.Round(ClientSize.Height/Zoom)-vh);}}
+        // The sidebar and title bar stay pinned. Only the body is centred.
+        Point Logical(Point p){
+            int x=(int)Math.Floor(p.X/Zoom),y=(int)Math.Floor(p.Y/Zoom);
+            if(x<204 || y<73)return new Point(x,y);
+            x-=extraX/2;y-=extraY/2;
+            if(x<204 || y<73)return new Point(-1,vh+1);
+            return new Point(x,y);
+        }
         void FitWindow(){
             if(WindowState==FormWindowState.Minimized)return;
+            if(modeTimer.Enabled)FinishMode(inGame);
             using(var path=Round(ClientRectangle,38))Region=full?null:new Region(path);
             hits.Clear();Invalidate();
         }
@@ -81,9 +89,9 @@ partial class Island {
         static extern IntPtr SendMessageW(IntPtr hwnd,int message,IntPtr wp,IntPtr lp);
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;var state=g.Save();
-            g.TranslateTransform(LeftPad,TopPad);g.ScaleTransform(Zoom,Zoom);
+            g.ScaleTransform(Zoom,Zoom);
             var clip=e.ClipRectangle;
-            if(Zoom!=1 || LeftPad!=0 || TopPad!=0)clip=new Rectangle(0,0,vw,vh);
+            if(Zoom!=1 || extraX!=0 || extraY!=0)clip=new Rectangle(0,0,vw,vh);
             using(var pe=new PaintEventArgs(g,clip))PaintMode(pe);
             if(!modeTimer.Enabled && (inGame || !new Rectangle(14,427,176,99).Contains(clip)))WindowButtons(g);
             g.Restore(state);
@@ -94,20 +102,21 @@ partial class Island {
             if(modeTimer.Enabled){
                 g.Clear(inGame?C(0x110e14):bg);
                 // Only composite the two cached views while the blade crosses the window.
-                g.DrawImage(windowsFrame,0,0,vw,vh);
-                int x=(int)((vw+310)*t)-50;
+                int w=windowsFrame.Width,h=windowsFrame.Height;
+                g.DrawImage(windowsFrame,0,0,w,h);
+                int x=(int)((w+310)*t)-50;
                 var state=g.Save();
                 using(var clip=new GraphicsPath()){
-                    clip.AddPolygon(new[]{new Point(-300,0),new Point(x,0),new Point(x-210,vh),new Point(-300,vh)});
+                    clip.AddPolygon(new[]{new Point(-300,0),new Point(x,0),new Point(x-210,h),new Point(-300,h)});
                     g.SetClip(clip,CombineMode.Intersect);
-                    g.DrawImage(gameFrame,0,0,vw,vh);
+                    g.DrawImage(gameFrame,0,0,w,h);
                 }
                 g.Restore(state);
                 g.SmoothingMode=SmoothingMode.AntiAlias;
-                state=g.Save();g.TranslateTransform(x,0);g.RotateTransform((float)(Math.Atan2(210,vh)*180/Math.PI));
-                using(var glow=new LinearGradientBrush(new Rectangle(-105,-1,106,vh+60),Color.Transparent,Color.FromArgb(110,237,20,61),0f))
-                    g.FillRectangle(glow,-104,0,104,vh+50);
-                using(var edge=new Pen(C(0xff8895),2))g.DrawLine(edge,0,0,0,vh+50);
+                state=g.Save();g.TranslateTransform(x,0);g.RotateTransform((float)(Math.Atan2(210,h)*180/Math.PI));
+                using(var glow=new LinearGradientBrush(new Rectangle(-105,-1,106,h+60),Color.Transparent,Color.FromArgb(110,237,20,61),0f))
+                    g.FillRectangle(glow,-104,0,104,h+50);
+                using(var edge=new Pen(C(0xff8895),2))g.DrawLine(edge,0,0,0,h+50);
                 g.Restore(state);
             }else if(inGame)PaintGame(g);
             else PaintWindows(e);
@@ -151,8 +160,8 @@ partial class Island {
         void PaintGame(Graphics g){
             g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             g.Clear(C(0x110e14));hits.Clear();
-            using(var bgBrush=new LinearGradientBrush(new Rectangle(0,0,204,vh),C(0x24141e),C(0x181119),90f))
-                g.FillRectangle(bgBrush,-LeftPad/Zoom,0,204+LeftPad/Zoom,vh);
+            using(var bgBrush=new LinearGradientBrush(new Rectangle(0,0,204,vh+extraY),C(0x24141e),C(0x181119),90f))
+                g.FillRectangle(bgBrush,0,0,204,vh+extraY);
             PaintBrand(g,true);
             Txt(g,"МЕТКИ",new Rectangle(24,91,170,28),12,dust,true);
             for(int i=0;i<places.Length;i++){
@@ -172,6 +181,7 @@ partial class Island {
             Txt(g,"Esc",new Rectangle(148,527,40,44),12,dust);
             Hit(back,ToggleMode);
             Txt(g,"GameTool   /   "+RunningVersion.ToString(3),new Rectangle(21,578,170,26),13,dust);
+            var content=g.Save();g.TranslateTransform(extraX/2,extraY/2);
             Txt(g,"Мини-карта",new Rectangle(232,19,265,48),28,white,true);
             Fill(g,new Rectangle(418,32,63,25),12,C(0x471727));
             Txt(g,"ДЕМО",new Rectangle(418,31,63,26),11,C(0xff91a5),true,1);
@@ -189,6 +199,7 @@ partial class Island {
             Txt(g,"0"+(marker+1),new Rectangle(252,519,54,54),22,C(0xff8296),true,1,"Consolas");
             Txt(g,places[marker],new Rectangle(320,513,395,33),20,white,true);
             Txt(g,notes[marker],new Rectangle(320,546,447,29),14,dust);
+            g.Restore(content);
             if(ClientSize==new Size(vw,vh))using(var border=Round(new Rectangle(1,1,vw-3,vh-3),36))
             using(var pen=new Pen(C(0x54303c)))g.DrawPath(pen,border);
         }

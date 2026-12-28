@@ -436,6 +436,11 @@ partial class Island {
                     Check(MediaKind("Фото")==2 && MediaKind("Music")==1 && MediaKind("Видео")==3 && MediaKind("Документы")==0,"Folder types");
                     var oldBounds=form.Bounds;
                     form.ClientSize=new Size(1110,725);Pump(90);Snap(form,"wide");
+                    ClickTest(form,42,45);Pump(650);Snap(form,"wide-game");
+                    Check(form.Text=="All in Windows · GameTool","Wide sidebar is anchored");
+                    ClickTest(form,664,390);Pump(70);
+                    Check((int)mark.GetValue(form)==1,"Wide map marker follows display");
+                    ClickTest(form,42,45);Pump(650);
                     ClickTest(form,1023,45);Pump(100);
                     Check(form.Bounds==Screen.FromControl(form).WorkingArea,"Maximize resizable settings");
                     ClickTest(form,form.Width-(int)(75*Math.Min(form.Height/622f,form.Width/826f)), (int)(38*Math.Min(form.Height/622f,form.Width/826f)));Pump(100);
@@ -443,12 +448,14 @@ partial class Island {
                     form.Bounds=oldBounds;Pump(80);
                     var expand=typeof(Home).GetMethod("Expand",BindingFlags.NonPublic|BindingFlags.Instance);
                     expand.Invoke(form,new object[]{true});Pump(90);
-                    Check(form.Bounds==Screen.FromControl(form).Bounds,"Full screen bounds");
+                    Check(form.Bounds==Screen.FromControl(form).Bounds,"Full screen bounds");Snap(form,"full");
                     expand.Invoke(form,new object[]{true});Pump(90);
                     Check(form.Bounds==oldBounds,"Leave full screen");
+                    form.SelectTab(6);Pump(260);Snap(form,"app");
+                    form.ClientSize=new Size(810,900);Pump(80);Snap(form,"tall");form.Bounds=oldBounds;Pump(80);
                     form.SelectTab(4);Pump(280);Snap(form,"folders");
                     form.SelectTab(0);Pump(280);
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.36")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.38")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
                     app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){
@@ -457,6 +464,19 @@ partial class Island {
                     ClickTest(form,610,483);Check(p.volume==50,"Volume in settings");
                     ClickTest(form,310,438);Pump(215);Snap(form,"palette");
                     ClickTest(form,235,72);form.SelectTab(7);Pump(320);Snap(form,"about");
+                    foreach(var dims in new[]{new Size(800,512),Screen.FromControl(form).Bounds.Size}){
+                        form.ClientSize=dims;Pump(80);
+                        Snap(form,"about-"+dims.Width);
+                        using(var shot=new Bitmap(form.Width,form.Height)){
+                            form.DrawToBitmap(shot,form.ClientRectangle);
+                            double z=Math.Min(form.Width/826f,form.Height/622f);
+                            int cx=(int)(281*z+(form.Width-826*z)/2),cy=(int)(129*z+(form.Height-622*z)/2);
+                            int bright=0;
+                            for(int x=-10;x<=10;x++)for(int y=-10;y<=10;y++)if(shot.GetPixel(cx+x,cy+y).R>210)bright++;
+                            Check(bright>35,"About logo inside tile "+dims.Width);
+                        }
+                    }
+                    form.Bounds=oldBounds;Pump(100);
                     ClickTest(form,320,359);
                     Check(form.lastRepository=="https://github.com/Flowseal/zapret-discord-youtube","Zapret repository");
                     form.SelectTab(2);Pump(310);Snap(form,"vpn");
