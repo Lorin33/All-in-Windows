@@ -8,7 +8,7 @@ using System.Windows.Forms;
 partial class Island {
     sealed partial class Home {
         const string WindowsTitle="All in Windows · WinTool", GameTitle="All in Windows · GameTool";
-        readonly Rectangle brand=new Rectangle(13,11,178,64);
+        readonly Rectangle brand=new Rectangle(13,11,181,64);
         readonly Timer modeTimer=new Timer{Interval=15};
         readonly Stopwatch modeClock=new Stopwatch();
         Bitmap windowsFrame,gameFrame,terrain;
@@ -123,7 +123,28 @@ partial class Island {
                 g.Restore(state);
             }else if(inGame)PaintGame(g);
             else PaintWindows(e);
-            if(e.ClipRectangle.IntersectsWith(brand))PaintAvatar(g,t);
+            if(e.ClipRectangle.IntersectsWith(brand)){PaintAvatar(g,t);PaintSwitch(g,t);}
+        }
+        void PaintSwitch(Graphics g,double t){
+            var state=g.Save();
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.TranslateTransform(169,42);
+            g.RotateTransform((float)(180*t));
+            Color accent=Color.FromArgb(86+(int)(169*t),227-(int)(77*t),202-(int)(33*t));
+            if(brand.Contains(pointer))Fill(g,new Rectangle(-19,-19,38,38),19,Color.FromArgb(32,accent));
+            using(var stroke=new Pen(accent,2.6f))
+            using(var brush=new SolidBrush(accent)){
+                stroke.StartCap=LineCap.Round;
+                for(int i=0;i<2;i++){
+                    g.DrawArc(stroke,-10,-10,20,20,195,135);
+                    var tip=g.Save();
+                    g.RotateTransform(-30);
+                    g.FillPolygon(brush,new PointF[]{new PointF(5.5f,-1),new PointF(14.5f,-1),new PointF(10,5)});
+                    g.Restore(tip);
+                    g.RotateTransform(180);
+                }
+            }
+            g.Restore(state);
         }
         void PaintBrand(Graphics g,bool game){
             if(brand.Contains(pointer))Fill(g,brand,15,game?C(0x371921):C(0x242b37));

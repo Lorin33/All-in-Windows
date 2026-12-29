@@ -623,7 +623,7 @@ partial class Island {
             base.OnPaint(e);e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             var g=e.Graphics;
 
-            Outline(g,this,U(36),Color.FromArgb(55,255,255,255));
+            if(!(this is KeysPanel))Outline(g,this,U(36),Color.FromArgb(55,255,255,255));
             using(var dot=new SolidBrush(mintInk))g.FillEllipse(dot,U(29),U(17),U(6),U(6));
             using(var line=new Pen(Color.FromArgb(38,Color.White))){
                 for(int i=1;i<=3;i++)g.DrawLine(line,Width-U(2+32*i),U(10),Width-U(2+32*i),U(29));
@@ -1034,13 +1034,9 @@ partial class Island {
         }
         void Keycap(Graphics g,int i,Rectangle r){
             bool held=down[i],move=i==1 || (i>=4 && i<=6);
-            Fill(g,r,16,Color.FromArgb(115,Color.Black));
             r.Height-=3;
             if(held)r.Y+=3;
             Fill(g,r,16,held?ControlPaint.Dark(mintInk,.55f):ControlPaint.Light(BackColor,move?.22f:.10f));
-            using(var path=Round(r,16))
-            using(var p=new Pen(held?mintInk:move?Color.FromArgb(165,mintInk):Color.FromArgb(55,Color.White),1.2f))
-                g.DrawPath(p,path);
             Txt(g,names[i],new Rectangle(r.X,r.Y+1,r.Width,23),i==8||i==9||i==10?13:16,ink,true,1);
             CountLabel(g,i,new Rectangle(r.X+1,r.Y+22,r.Width-2,17));
             if(i==6 || i==9)Fill(g,new Rectangle(r.X+r.Width/2-6,r.Bottom-3,12,2),1,Color.FromArgb(130,Color.White));
@@ -1067,7 +1063,6 @@ partial class Island {
                     g.DrawLine(p,x+43,y,x+43,y+62);g.DrawLine(p,x,y+62,x+86,y+62);
                 }
                 g.Restore(state);
-                using(var p=new Pen(Color.FromArgb(65,Color.White)))g.DrawPath(p,path);
             }
             Fill(g,new Rectangle(x+37,y+18,12,29),12,BackColor);
             Fill(g,new Rectangle(x+40,y+21,6,21),6,mintInk);

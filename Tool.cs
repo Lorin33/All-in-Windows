@@ -105,9 +105,11 @@ partial class Island : Form {
         var state=g.Save();
         g.ResetTransform();
         g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.Half;
-        using(var path=FramePath(window.ClientRectangle,diameter))
-        using(var pen=new Pen(Color.FromArgb((int)Math.Round(color.A*.82),color),3.4f)){
-            g.SetClip(path,CombineMode.Intersect);
+        var bounds=window.ClientRectangle;
+        bounds.Inflate(-1,-1);
+        using(var path=FramePath(bounds,Math.Max(4,diameter-2)))
+        using(var pen=new Pen(color,1.25f)){
+            pen.LineJoin=LineJoin.Round;
             g.DrawPath(pen,path);
         }
         g.Restore(state);
