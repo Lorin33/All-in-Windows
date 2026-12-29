@@ -17,6 +17,23 @@ partial class Island {
         if(!success)throw new Exception(test);
         Console.WriteLine("OK  "+test);
     }
+    static void PressWidget(Form window,string caption){
+        foreach(Control c in window.Controls)
+            if(c is Button && c.Text==caption){((Button)c).PerformClick();return;}
+        throw new Exception("Missing button "+caption);
+    }
+    static void TestDialog(Form parent,string button,Action<Form> act){
+        bool seen=false;
+        parent.BeginInvoke((Action)delegate{
+            foreach(Form f in Application.OpenForms){
+                if(!f.Modal || f.Owner!=parent)continue;
+                try{act(f);seen=true;}finally{if(f.DialogResult==DialogResult.None)f.DialogResult=DialogResult.Cancel;}
+                return;
+            }
+        });
+        PressWidget(parent,button);
+        Check(seen,"Edit dialog "+button);
+    }
     static void Snap(Form form,string name){
         using(var b=new Bitmap(form.Width,form.Height)){
             form.DrawToBitmap(b,form.ClientRectangle);b.Save(name+".png");
@@ -78,6 +95,7 @@ partial class Island {
         Check(Music.TrackOrder(1,0,true,new Random())[0]==0 && Music.TrackOrder(0,0,true,new Random()).Length==0,"Tiny playlists");
         var task=new Rectangle(0,1040,1920,40);
         var parent=new Rectangle(392,1040,1200,40);
+        Check(NativeButtonX("Start",689)==0 && NativeButtonX("TrayButton",48)==48,"Recover displaced Start without moving search");
         Check(GroupLeft(task,parent,392,500,165,true)==514 && GroupLeft(task,parent,392,500,165,false)==165,"Wide search and left alignment");
         var exePath=Application.ExecutablePath;
         var testAsset=new ReleaseFile{size=new FileInfo(exePath).Length,digest="invalid"};
@@ -307,7 +325,7 @@ partial class Island {
             }
             app.folderDispatch.Dispose();
             app.background=true;
-            app.music=new Music(app);app.monitor=new PerfIsland(app);
+            app.toolsHub=new ToolsHub();app.toolsHub.Init(app);app.music=new Music(app);app.monitor=new PerfIsland(app);
             var p=app.music;var m=app.monitor;
             try{
                 Pump(130);
@@ -405,6 +423,89 @@ partial class Island {
                     Check(inert,"Taskbar preview has no actions");
                     Check(form.Text=="All in Windows · WinTool","Windows mode on startup");
                     Snap(form,"windows");
+                    form.SelectTab(6);Pump(260);Snap(form,"utilities");
+                    ClickTest(form,640,426);Pump(50);
+                    var bind=typeof(Home).GetMethod("BindKey",BindingFlags.NonPublic|BindingFlags.Instance);
+                    bind.Invoke(form,new object[]{Keys.Control|Keys.F3});
+                    Check(ToolInt("Bind0",0)==(int)(Keys.Control|Keys.F3),"Custom hotkey stored");
+                    app.toolsHub.Enable(true);
+                    ClickTest(form,640,426);Pump(40);bind.Invoke(form,new object[]{Keys.Back});
+                    Check(app.toolsHub.bound[0] && app.toolsHub.binds[0]==(Keys.Control|Keys.Shift|Keys.F6),"Default shortcut released after probe");
+                    app.toolsHub.Enable(false);
+                    var keyPanel=(KeysPanel)app.toolsHub.windows[2];
+                    Check(keyPanel.UpdateKey(1,true) && !keyPanel.UpdateKey(1,true) && keyPanel.UpdateKey(1,false),"Count one press per hold");
+
+                    for(int i=0;i<3;i++){
+                        ClickTest(form,690,115+60*i);Pump(100);
+                        Check(app.toolsHub.windows[i].Visible,"Tool opens "+i);
+                        Snap(app.toolsHub.windows[i],"tool"+i);
+                        ClickTest(form,690,115+60*i);Pump(50);
+                        Check(!app.toolsHub.windows[i].Visible,"Tool hides "+i);
+                    }
+                    keyPanel.Show();
+                    TestDialog(keyPanel,"⚙",delegate(Form editor){
+                        PressWidget(editor,"Z");PressWidget(editor,"V");PressWidget(editor,"Сохранить");
+                    });
+                    Check(!keyPanel.UpdateKey(13,true) && keyPanel.UpdateKey(14,true),"Key selection is respected");
+                    PressWidget(keyPanel,"▴");
+                    Check(!keyPanel.UpdateKey(15,true),"Folded keys do not count");
+                    PressWidget(keyPanel,"▾");keyPanel.Hide();
+                    using(var again=new KeysPanel())Check(!again.UpdateKey(16,true),"Hidden keys persist");
+                    var clock=app.toolsHub.windows[0];
+                    clock.Show();
+                    Action<string> press=delegate(string name){foreach(Control c in clock.Controls)if(c is Button && c.Text==name){((Button)c).PerformClick();return;}throw new Exception(name);};
+                    press("Секундомер");press("Старт");Pump(240);press("Пауза");
+                    var watches=(Stopwatch[])typeof(TimePanel).GetField("watches",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(clock);
+                    Check(!watches[2].IsRunning && watches[2].ElapsedMilliseconds>=200,"Stopwatch start and pause");
+                    press("Сброс");press("Таймер");Pump(60);Snap(clock,"minutes");
+                    press("+");Check(ToolInt("TimerMinutes",0)==6,"Adjust minutes");press("−");
+                    press("↘");Pump(60);Snap(clock,"small-time");
+                    press("\uE785");
+                    using(var savedClock=new TimePanel())Check(savedClock.Width==296 && savedClock.title.Cursor==Cursors.Default,"Widget size and lock persist");
+                    press("\uE72E");
+                    press("↗");press("1×");press("▴");Pump(50);
+                    Check(clock.Height==39,"Utility collapses");press("▾");
+                    Check(clock.Height==186,"Utility restores");press("Старт");Pump(130);press("Пауза");press("Сброс");
+                    Check(watches[1].ElapsedTicks==0 && watches[2].ElapsedTicks==0,"Timer and stopwatch reset independently");clock.Hide();
+                    using(var sampleNotes=new NotesPanel()){
+                        sampleNotes.Show();
+                        foreach(Control c in sampleNotes.Controls)if(c is Button && c.Text=="Бартер")((Button)c).PerformClick();
+                        foreach(Control c in sampleNotes.Controls){
+                            if(c is TextBox && !((TextBox)c).Multiline)c.Text="Провода";
+                            if(c is NumericUpDown)((NumericUpDown)c).Value=4;
+                        }
+                        foreach(var caption in new[]{"Добавить","+","Закрепить"})
+                            foreach(Control c in sampleNotes.Controls)if(c is Button && c.Text==caption)((Button)c).PerformClick();
+                        TestDialog(sampleNotes,"Количество и категория",delegate(Form editor){
+                            foreach(Control c in editor.Controls){
+                                if(c is ComboBox)c.Text="Материалы";
+                                if(c is NumericUpDown)((NumericUpDown)c).Value=2;
+                            }
+                            PressWidget(editor,"Прибавить");
+                        });
+                        foreach(Control c in sampleNotes.Controls)if(c is ListBox && !(c is CheckedListBox))Check(((NotesPanel.Item)((ListBox)c).Items[0]).count==3,"Add exact trade quantity");
+                        Pump(80);Snap(sampleNotes,"barter");
+                        TestDialog(sampleNotes,"Количество и категория",delegate(Form editor){
+                            foreach(Control c in editor.Controls)if(c is NumericUpDown)((NumericUpDown)c).Value=1;
+                            PressWidget(editor,"Установить");
+                        });
+                        foreach(Control c in sampleNotes.Controls){
+                            if(c is TextBox && ((TextBox)c).Multiline)c.Text="Проверка";
+                            if(c is CheckedListBox)((CheckedListBox)c).Items.Add("Готово",true);
+                        }
+                    }
+                    using(var savedNotes=new NotesPanel()){
+                        foreach(Control c in savedNotes.Controls){
+                            if(c is ListBox && !(c is CheckedListBox)){
+                                var trade=(NotesPanel.Item)((ListBox)c).Items[0];
+                                Check(trade.category=="Материалы" && trade.pinned && trade.count==1 && trade.total==4,"Barter progress and pin restored");
+                            }
+                            if(c is TextBox && ((TextBox)c).Multiline)Check(c.Text=="Проверка","Memo restored");
+                            if(c is CheckedListBox)Check(((CheckedListBox)c).CheckedItems.Count==1,"Checked task restored");
+                        }
+                    }
+                    Check(AreaPicker.Box(new Point(120,80),new Point(-1,20),new Rectangle(0,0,150,90))==new Rectangle(0,20,120,60),"Area selection reverse and clip");
+                    form.SelectTab(0);Pump(260);
                     ClickTest(form,40,42);Pump(205);Snap(form,"transition");Pump(490);Snap(form,"game");
                     Check(form.Text=="All in Windows · GameTool" && !timer.Enabled,"GameTool and suspended WinTool frames");
                     var mark=typeof(Home).GetField("marker",BindingFlags.NonPublic|BindingFlags.Instance);
@@ -451,11 +552,11 @@ partial class Island {
                     Check(form.Bounds==Screen.FromControl(form).Bounds,"Full screen bounds");Snap(form,"full");
                     expand.Invoke(form,new object[]{true});Pump(90);
                     Check(form.Bounds==oldBounds,"Leave full screen");
-                    form.SelectTab(6);Pump(260);Snap(form,"app");
+                    form.SelectTab(7);Pump(260);Snap(form,"app");
                     form.ClientSize=new Size(810,900);Pump(80);Snap(form,"tall");form.Bounds=oldBounds;Pump(80);
                     form.SelectTab(4);Pump(280);Snap(form,"folders");
                     form.SelectTab(0);Pump(280);
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.38")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.43")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
                     app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){
@@ -463,7 +564,7 @@ partial class Island {
                     }
                     ClickTest(form,610,483);Check(p.volume==50,"Volume in settings");
                     ClickTest(form,310,438);Pump(215);Snap(form,"palette");
-                    ClickTest(form,235,72);form.SelectTab(7);Pump(320);Snap(form,"about");
+                    ClickTest(form,235,72);form.SelectTab(8);Pump(320);Snap(form,"about");
                     foreach(var dims in new[]{new Size(800,512),Screen.FromControl(form).Bounds.Size}){
                         form.ClientSize=dims;Pump(80);
                         Snap(form,"about-"+dims.Width);
@@ -483,13 +584,13 @@ partial class Island {
                     Check(ClientMessage("Happ.exe")=="VPN-клиент","Neutral VPN errors");
                     form.Close();
                 }
-            }finally{p.Dispose();m.Shutdown();}
+            }finally{app.toolsHub.Dispose();p.Dispose();m.Shutdown();}
         }finally{Registry.CurrentUser.DeleteSubKeyTree(prefs,false);}
     }
 }
 class Smoke{
     [STAThread]static int Main(){
-        try{Island.SmokeTest();return 0;}
+        try{Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);Island.SmokeTest();return 0;}
         catch(Exception ex){Console.WriteLine(ex);return 1;}
     }
 }

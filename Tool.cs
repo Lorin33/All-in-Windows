@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyCompany("Lorin")]
 [assembly:System.Reflection.AssemblyProduct("All in Windows")]
 [assembly:System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly:System.Reflection.AssemblyVersion("1.10.38.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.10.38.0")]
+[assembly:System.Reflection.AssemblyVersion("1.10.43.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.10.43.0")]
 
 partial class Island : Form {
     static IntPtr zero=IntPtr.Zero;
@@ -55,11 +55,14 @@ partial class Island : Form {
     }
     struct Placement {public IntPtr parent;public int x,y;}
     readonly Dictionary<IntPtr,Placement> offsets=new Dictionary<IntPtr,Placement>();
+    // A previous session may have left Start centred. Its native origin
+    // is relative to Shell_TrayWnd, including on monitors left of primary.
+    static int NativeButtonX(string cls,int x){return cls=="Start"?0:x;}
     void RememberButton(IntPtr h){
         if(h==zero || offsets.ContainsKey(h))return;
         var parent=GetParent(h);RECT r,p;
         if(parent!=zero && GetWindowRect(h,out r) && GetWindowRect(parent,out p))
-            offsets[h]=new Placement{parent=parent,x=r.l-p.l,y=r.t-p.t};
+            offsets[h]=new Placement{parent=parent,x=parent==current?NativeButtonX(GetClass(h),r.l-p.l):r.l-p.l,y=r.t-p.t};
     }
     static void FlushShell(IntPtr bar){
         IntPtr result;if(bar!=zero && IsWindow(bar))SendMessageTimeout(bar,0,zero,zero,2,350,out result);
@@ -630,9 +633,10 @@ partial class Island : Form {
         StartPosition=FormStartPosition.Manual;BackColor=colors[tint];Opacity=alpha/100.0;
         var menu=new ContextMenuStrip();
         pause=new ToolStripMenuItem("Пауза"){CheckOnClick=true};
-        pause.CheckedChanged+=delegate{paused=pause.Checked;if(paused){Restore();SetSearchIcon(false);}else{searchCheck.Reset();Tick();}};
+        pause.CheckedChanged+=delegate{paused=pause.Checked;if(paused){RestoreWindows();}else{searchCheck.Reset();Tick();}};
         music=new Music(this);monitor=new PerfIsland(this);monitor.AddMenu(menu);
         menu.Items.Add("Музыкальный плеер",null,delegate{Go(5);});
+        toolsHub=new ToolsHub();toolsHub.Init(this);menu.Items.Add("Утилиты",null,delegate{Go(6);});
         InitExtras();menu.Items.Add("VPN",null,delegate{Go(2);});menu.Items.Add("Zapret",null,delegate{Go(3);});
         menu.Items.Add("Настройки панели",null,delegate{Settings();});menu.Items.Add(pause);menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выйти и вернуть панель",null,delegate{Quit();});
@@ -890,10 +894,32 @@ partial class Island : Form {
         DisableFolders();
     }
     bool exiting;
+    void RestoreWindows(){
+        var bar=current;
+        try{Restore();}finally{
+            SetSearchIcon(false);
+#if !WINTOOL_TEST
+            // Search settings can recreate Start. Reacquire it after shell layout.
+            for(int i=0;i<4 && bar!=zero && bar==Child(zero,"Shell_TrayWnd");i++){
+                if(i>0)System.Threading.Thread.Sleep(60);
+                var r=Rect(bar);
+                if(r.Width<=r.Height || r.Height<10)break;
+                var start=Child(bar,"Start");
+                if(start==zero)continue;
+                var button=Rect(start);
+                if(button.Width<=0)continue;
+                if(button.Left==r.Left){if(i>0)break;continue;}
+                RestorePosition(start,bar,0,button.Top-r.Top);
+                FlushShell(bar);
+                RedrawWindow(bar,zero,zero,0x485);
+            }
+#endif
+        }
+    }
     void PrepareExit(){
         if(exiting)return;
         exiting=true;paused=true;timer.Stop();tween.Stop();
-        try{Restore();}finally{SetSearchIcon(false);}
+        RestoreWindows();
     }
     public void Quit(){
         PrepareExit();
@@ -908,7 +934,7 @@ partial class Island : Form {
         base.WndProc(ref m);
     }
     public void Finish(){
-        PrepareExit();StopExtras();tween.Dispose();music.Dispose();monitor.Shutdown();magnifier.Dispose();chip.Dispose();trayPlate.Dispose();tileMask.Dispose();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();Dispose();
+        PrepareExit();toolsHub.Dispose();StopExtras();tween.Dispose();music.Dispose();monitor.Shutdown();magnifier.Dispose();chip.Dispose();trayPlate.Dispose();tileMask.Dispose();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();Dispose();
     }
     void Tick(){
         if(paused || updating)return;

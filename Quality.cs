@@ -42,6 +42,22 @@ partial class Island {
             return new QualityReport();
         }
     }
+    // service.bat opens the test in a separate console. Use its external
+    // filter command and run the same standard test with redirected input.
+    static string QualityArgs(string root){
+        string dir=root.Replace("'","''");
+        return "-NoProfile -Command \"Set-Location -LiteralPath '"+dir+"' -ErrorAction Stop; "+
+            "if(Get-Service -Name zapret -ErrorAction SilentlyContinue){exit 11}; "+
+            "if(!(Test-Path -LiteralPath (Join-Path $env:SystemRoot 'System32\\curl.exe'))){exit 12}; "+
+            "& '.\\service.bat' load_game_filter; "+
+            "@('1','1','') | & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File '.\\utils\\test zapret.ps1'; exit $LASTEXITCODE\"";
+    }
+    static string QualityError(int exit){
+        if(exit==11)return "Установлена служба Zapret. Flowseal не допускает тест со службой.";
+        if(exit==12)return "Для теста Flowseal нужен curl.exe.";
+        if(exit==0)return "Тест завершён без отчёта HTTP. Проверьте версию Flowseal.";
+        return "Ошибка теста Flowseal ("+exit+"). Проверьте доступ и версию скрипта.";
+    }
     bool testingFlow;
     string testStatus="";
     void RunQuality(FlowOptions options){
@@ -50,30 +66,34 @@ partial class Island {
         var script=Path.Combine(options.root,@"utils\test zapret.ps1");
         if(!File.Exists(script)){testStatus="Нет utils\\test zapret.ps1. Обновите Flowseal.";return;}
         try{
+            string service=File.ReadAllText(Path.Combine(options.root,"service.bat"));
+            if(!service.Contains("load_game_filter") || service.IndexOf("test zapret.ps1",StringComparison.OrdinalIgnoreCase)<0){
+                testStatus="Нужна версия Flowseal с тестом стратегий и игровым фильтром.";return;
+            }
             foreach(string file in Directory.GetFiles(options.root,"*.bat")){
                 var name=Path.GetFileName(file);
                 if(!name.StartsWith("service",StringComparison.OrdinalIgnoreCase) && Array.IndexOf(options.strategies,name)<0){
                     testStatus="В папке есть посторонние BAT. Проверка отменена.";return;
                 }
             }
-            if(MessageBox.Show(panel,"Запустить штатный тест Flowseal от администратора?\n"+script+
-                "\n\nБудут запущены все general*.bat из этой папки. Продолжайте только для доверенной сборки. Связь может прерваться на несколько минут. Тест временно остановит Zapret и восстановит прежний режим. Лучшая стратегия будет выбрана для следующего запуска.",
+            if(MessageBox.Show(panel,"Запустить service.bat и штатный тест Flowseal от администратора?\n"+script+
+                "\n\nБудут запущены все general*.bat из этой папки. Тест может быть неподписанным. Как в service.bat, проверка подписи отключается только для его процесса. Продолжайте только для доверенной сборки. Связь может прерваться на несколько минут. Тест временно остановит Zapret и восстановит прежний режим. Лучшая стратегия будет выбрана для следующего запуска.",
                 "All in Windows",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             var shell=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
-            // Redirect responses to the standard HTTP/ping test, all configurations, final prompt.
-            var args="-NoProfile -Command \"@('1','1','') | & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy RemoteSigned -File '"+script.Replace("'","''")+"'\"";
+            var args=QualityArgs(options.root);
             var start=DateTime.UtcNow;
             var proc=Process.Start(new ProcessStartInfo(shell,args){WorkingDirectory=options.root,UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden});
             testingFlow=true;testStatus="Проверка всех BAT в фоне…";
             System.Threading.ThreadPool.QueueUserWorkItem(delegate{
-                var report=new QualityReport();
-                try{using(proc){proc.WaitForExit();}report=QualityReport.Latest(options,start);}
+                var report=new QualityReport();int code=-1;
+                try{using(proc){proc.WaitForExit();code=proc.ExitCode;}report=QualityReport.Latest(options,start);}
                 catch(Exception){}
                 try{BeginInvoke((Action)delegate{
-                    testingFlow=false;testStatus="Нет нового отчёта. Проверьте service.bat и службу Zapret.";
+                    testingFlow=false;testStatus=QualityError(code);
+                    if(report.scores.Count>0)testStatus="Проверено BAT · "+report.scores.Count+" из "+options.strategies.Length;
                     if(report.best!=null && String.Equals(Path.GetDirectoryName(zap),options.root,StringComparison.OrdinalIgnoreCase)){
                         string path=Path.Combine(options.root,report.best);
-                        if(ValidFile(path,false)){zap=path;SaveExtras();testStatus="Выбрано для запуска · "+report.best;}
+                        if(ValidFile(path,false)){zap=path;SaveExtras();testStatus="Проверено "+report.scores.Count+" из "+options.strategies.Length+" · "+report.scores[report.best]+"% HTTP · "+report.best;}
                     }
                     var home=panel as Home;
                     if(home!=null && !home.IsDisposed)home.ReloadQuality();

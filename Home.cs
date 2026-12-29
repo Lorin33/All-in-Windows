@@ -35,8 +35,8 @@ partial class Island {
         readonly Island app;
         readonly PerfIsland stats;
         readonly Color bg=C(0x12151c),side=C(0x191d27),card=C(0x1e2330),muted=C(0xa6b1c6),white=C(0xf3f6fc),mint=accents[0];
-        readonly string[] tabs={"Панель задач","Мониторинг","VPN","Zapret","Папки","Плеер","Приложение","Об авторе"};
-        readonly string[] glyph={"\uE7F4","\uE9D9","\uE774","\uE72E","\uE8B7","\uE8D6","\uE713","\uE946"};
+        readonly string[] tabs={"Панель задач","Мониторинг","VPN","Zapret","Папки","Плеер","Утилиты","Приложение","Об авторе"};
+        readonly string[] glyph={"\uE7F4","\uE9D9","\uE774","\uE72E","\uE8B7","\uE8D6","\uE90F","\uE713","\uE946"};
         readonly List<KeyValuePair<Rectangle,Action>> hits=new List<KeyValuePair<Rectangle,Action>>();
         readonly System.Windows.Forms.Timer motion=new System.Windows.Forms.Timer{Interval=15};
         readonly System.Diagnostics.Stopwatch watch=new System.Diagnostics.Stopwatch();
@@ -68,7 +68,7 @@ partial class Island {
                 double ease=1-Math.Pow(1-t,3);nav=from+(tab-from)*(t*t*(3-2*t));fade=t*t*(3-2*t);dy=(int)Math.Round((1-ease)*direction*13);
                 if(t>=1){motion.Stop();if(previous!=null){previous.Dispose();previous=null;}}Invalidate();
             };
-            refresh.Tick+=delegate{if(Visible && WindowState!=FormWindowState.Minimized && !motion.Enabled && (tab==1 || tab==2 || tab==3 || tab==5 || (tab==7 && copyTime.IsRunning)))Invalidate();};
+            refresh.Tick+=delegate{if(Visible && WindowState!=FormWindowState.Minimized && !motion.Enabled && (tab==1 || tab==2 || tab==3 || tab==5 || (tab==8 && copyTime.IsRunning)))Invalidate();};
             KeyDown+=delegate(object o,KeyEventArgs e){
                 if(e.KeyCode==Keys.Escape){if(inGame)ToggleMode();else if(!modeTimer.Enabled)Close();}
                 if(e.Control && e.KeyCode==Keys.Tab && !inGame && !modeTimer.Enabled)SelectTab((tab+1)%tabs.Length);
@@ -77,6 +77,7 @@ partial class Island {
         protected override void Dispose(bool disposing){if(disposing){if(catalog!=null)catalog.Dispose();motion.Dispose();refresh.Dispose();frames.Dispose();DisposeMode();foreach(var frame in banner)if(frame!=null)frame.Dispose();if(previous!=null)previous.Dispose();}base.Dispose(disposing);}
 
         public void SelectTab(int index){
+            EndBind();
             if(inGame || modeTimer.Enabled)FinishMode(false);
             if(index==tab){if(index==1)gamePage=false;SeeTab();Invalidate();return;}
             popup=null;
@@ -91,7 +92,7 @@ partial class Island {
         Action Find(Point p){for(int i=hits.Count-1;i>=0;i--)if(hits[i].Key.Contains(p))return hits[i].Value;return null;}
         protected override void OnMouseDown(MouseEventArgs e){
             base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
-            pointer=Logical(e.Location);
+            pointer=Logical(e.Location);EndBind();
             int edge=Edge(e.Location);if(edge!=0){Capture=false;SendMessageW(Handle,0x112,new IntPtr(0xf000+edge),IntPtr.Zero);return;}
             if(popup!=null){Choose(HoverOption(pointer));return;}
             if(brand.Contains(pointer)){ToggleMode();return;}
@@ -189,7 +190,7 @@ partial class Island {
                 else if(HideAd)frames.Stop();
                 else if(paintedFrame!=BannerIndex)Invalidate(Rectangle.Ceiling(new RectangleF(14*Zoom,427*Zoom,176*Zoom,99*Zoom)));
             };
-            Deactivate+=delegate{popup=null;Invalidate();};
+            Deactivate+=delegate{EndBind();popup=null;Invalidate();};
         }
         void LoadBanner(){
             using(var src=typeof(Home).Assembly.GetManifestResourceStream("WinTool.Banner"))
@@ -220,6 +221,7 @@ partial class Island {
             Invalidate();
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys key){
+            if(BindKey(key))return true;
             if(key==Keys.F11){Expand(true);return true;}
             if(key==Keys.Escape && full){Expand(false);return true;}
             if(key==(Keys.Control|Keys.Space)){ToggleMode();return true;}
@@ -341,7 +343,7 @@ partial class Island {
             Txt(g,tabs[tab],new Rectangle(232+extraX/2,19+extraY/2,440,48),28,white,true);
             var content=g.Save();g.TranslateTransform(extraX/2,extraY/2);
             var st=g.Save();g.SetClip(new Rectangle(210,73,609,544));g.TranslateTransform(0,dy);
-            if(tab==0)BarPage(g);else if(tab==1){if(gamePage)GamePage(g);else MonitorPage(g);}else if(tab==2)VpnPage(g);else if(tab==3)ZapPage(g);else if(tab==4)FolderPage(g);else if(tab==5)PlayerPage(g);else if(tab==6)AppPage(g);else AboutPage(g);
+            if(tab==0)BarPage(g);else if(tab==1){if(gamePage)GamePage(g);else MonitorPage(g);}else if(tab==2)VpnPage(g);else if(tab==3)ZapPage(g);else if(tab==4)FolderPage(g);else if(tab==5)PlayerPage(g);else if(tab==7)AppPage(g);else if(tab==6)ToolsPage(g);else AboutPage(g);
             g.Restore(st);
             if(fade<1 && previous!=null){
                 using(var attr=new System.Drawing.Imaging.ImageAttributes()){
@@ -505,29 +507,39 @@ partial class Island {
         bool gamePage;
         readonly bool installedCopy=InstalledProduct()!=null;
         void AppPage(Graphics g){
-            Section(g,83,271);
-            Toggle(g,248,97,530,"Запускать при входе в Windows",auto,SetAuto);
-            Toggle(g,248,145,530,"Уменьшить движение в меню, папках и плеере",reduced,delegate{reduced=!reduced;SetOption("ReduceMotion",reduced);});
-            Toggle(g,248,193,530,"Экономичный режим интерфейса",quiet,delegate{
+            Section(g,83,219);
+            Toggle(g,248,87,530,"Запускать при входе в Windows",auto,SetAuto);
+            Toggle(g,248,129,530,"Уменьшить движение в меню, папках и плеере",reduced,delegate{reduced=!reduced;SetOption("ReduceMotion",reduced);});
+            Toggle(g,248,171,530,"Экономичный режим интерфейса",quiet,delegate{
                 quiet=!quiet;SetOption("Economy",quiet);refresh.Interval=quiet?1800:800;frames.Interval=quiet?65:33;app.timer.Interval=quiet?65:40;
             });
-            Toggle(g,248,241,530,"Скрывать настройки в трей при сворачивании",closeToTray,delegate{closeToTray=!closeToTray;SetOption("HideToTray",closeToTray);});
-            Toggle(g,248,289,530,"Автообновление с GitHub",app.autoUpdate,delegate{
+            Toggle(g,248,213,530,"Скрывать настройки в трей при сворачивании",closeToTray,delegate{closeToTray=!closeToTray;SetOption("HideToTray",closeToTray);});
+            Toggle(g,248,255,530,"Автообновление с GitHub",app.autoUpdate,delegate{
                 app.autoUpdate=!app.autoUpdate;SetOption("AutoUpdate",app.autoUpdate);
                 if(app.autoUpdate)app.CheckReleases(false);
             });
+            const int actionX=552,actionWidth=218;
+            Section(g,308,48);
+            Txt(g,"Снимки экрана",new Rectangle(256,308,282,22),13,white,true);
+            string path=app.toolsHub.shots;
+            Txt(g,path.Length>39?"…"+path.Substring(path.Length-38):path,new Rectangle(256,327,286,23),12,muted);
+            Button(g,actionX,313,actionWidth,"Выбрать папку",delegate{
+                using(var dialog=new FolderBrowserDialog{Description="Куда сохранять снимки области",SelectedPath=path}){
+                    if(dialog.ShowDialog(this)==DialogResult.OK){app.toolsHub.shots=dialog.SelectedPath;StoreTool("ScreenFolder",dialog.SelectedPath);}
+                }
+            });
             Section(g,362,59);
-            Txt(g,app.updateStatus??"Проверка обновлений",new Rectangle(253,373,322,35),13,app.Outdated?mint:muted);
-            Button(g,577,373,196,app.updateBusy?"Проверяю…":app.Outdated && !app.updated?"Обновить":"Проверить",delegate{app.CheckReleases(app.Outdated);},false,36);
+            Txt(g,app.updateStatus??"Проверка обновлений",new Rectangle(256,373,286,36),13,app.Outdated?mint:muted);
+            Button(g,actionX,373,actionWidth,app.updateBusy?"Проверяю…":app.Outdated && !app.updated?"Обновить":"Проверить",delegate{app.CheckReleases(app.Outdated);});
             Button(g,234,430,558,"Выйти и вернуть панель",app.Quit);
             Section(g,478,61);
             Txt(g,"Спонсор проекта",new Rectangle(256,481,277,25),13,muted);
             Txt(g,"21VPN",new Rectangle(256,500,258,32),19,white,true);
-            Button(g,520,489,245,"Открыть в Telegram",SponsorLink);
+            Button(g,actionX,490,actionWidth,"Открыть в Telegram",SponsorLink);
             Section(g,548,66);
             Txt(g,installedCopy?"Удаление All in Windows":"Сброс All in Windows",new Rectangle(256,549,290,31),16,C(0xff9fa9),true);
-            Txt(g,installedCopy?"Будут удалены ярлыки и настройки.":"Будут удалены настройки приложения.",new Rectangle(256,576,315,30),14,muted);
-            Button(g,570,562,206,installedCopy?"Удалить All in Windows…":"Сбросить и выйти…",app.Uninstall);
+            Txt(g,installedCopy?"Будут удалены ярлыки и настройки.":"Будут удалены настройки приложения.",new Rectangle(256,576,286,30),14,muted);
+            Button(g,actionX,562,actionWidth,installedCopy?"Удалить All in Windows…":"Сбросить и выйти…",app.Uninstall);
         }
         const string bot="https://t.me/DvaOdinVPN_bot?start=ad_laPe7RRj";
         void SponsorLink(){
@@ -659,8 +671,8 @@ partial class Island {
             Section(g,474,126);
             string note=app.testStatus!=""?app.testStatus:flowNote!=""?flowNote:quality.best!=null?"Лучший результат · "+quality.best:Path.GetDirectoryName(app.zap);
             Txt(g,note,new Rectangle(252,481,520,36),14,muted);
-            Button(g,256,535,250,app.testingFlow?"Идёт тест…":"Проверить все BAT",delegate{if(flow==null)PickFile(false);else if(!updatingIp)app.RunQuality(flow);});
-            Button(g,516,535,250,"service.bat",delegate{if(app.zapReady)Launch(Path.Combine(Path.GetDirectoryName(app.zap),"service.bat"),"",true);else PickFile(false);});
+            Button(g,256,535,280,app.testingFlow?"Идёт тест…":"Проверить все BAT",delegate{if(flow==null)PickFile(false);else if(!updatingIp)app.RunQuality(flow);});
+            Button(g,546,535,220,"Меню service.bat",delegate{if(app.zapReady)Launch(Path.Combine(Path.GetDirectoryName(app.zap),"service.bat"),"",true);else PickFile(false);});
         }
         void Scan(HappRow choice,bool connect,bool passive=false){
             if(loading || !app.happReady)return;
