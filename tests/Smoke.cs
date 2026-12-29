@@ -627,8 +627,8 @@ partial class Island {
                     form.ClientSize=new Size(810,900);Pump(580);Snap(form,"tall");Check((int)typeof(Home).GetField("navExtra",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form)>220,"Tall sidebar fills available height");form.Bounds=oldBounds;Pump(80);
                     form.SelectTab(4);Pump(280);Snap(form,"folders");
                     form.SelectTab(0);Pump(280);
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.54")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
-                    app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.11.0")==RunningVersion && ReleaseVersion("v1.11.1")>RunningVersion && ReleaseVersion("v1.11.1-beta")==null,"Numeric stable releases");
+                    app.latest=ReleaseVersion("v1.11.1");app.updateStatus="Доступна версия 1.11.1";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){
                         form.SelectTab(i);Pump(290);Snap(form,"settings"+i);
