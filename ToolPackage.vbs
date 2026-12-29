@@ -5,32 +5,32 @@ Set fso=CreateObject("Scripting.FileSystemObject")
 fileVersion=fso.GetFileVersion("WinTool.exe")
 version=Left(fileVersion,InStrRev(fileVersion,".")-1)
 If WScript.Arguments.Count>0 Then
- If WScript.Arguments(0)="publish" Then
-  fso.CopyFile "WinTool.msi","WinTool-Setup-" & version & ".msi",True
-  WScript.Echo "WinTool-Setup-" & version & ".msi"
-  WScript.Quit 0
- End If
+  If WScript.Arguments(0)="publish" Then
+    fso.CopyFile "WinTool.msi","WinTool-Setup-" & version & ".msi",True
+    WScript.Echo "WinTool-Setup-" & version & ".msi"
+    WScript.Quit 0
+  End If
 End If
 sz=fso.GetFile("WinTool.exe").Size
 Set db=inst.OpenDatabase(fso.GetAbsolutePathName("WinTool.msi"),3)
 Sub Sql(s)
- Dim v
- On Error Resume Next
- Set v=db.OpenView(s)
- v.Execute
- If Err.Number<>0 Then
- WScript.Echo s & " " & Err.Description
- WScript.Quit 1
- End If
- v.Close
+  Dim v
+  On Error Resume Next
+  Set v=db.OpenView(s)
+  v.Execute
+  If Err.Number<>0 Then
+    WScript.Echo s & " " & Err.Description
+    WScript.Quit 1
+  End If
+  v.Close
 End Sub
 Sub PutBlob(s,n)
- Dim v,r
- Set v=db.OpenView(s)
- Set r=inst.CreateRecord(1)
- r.SetStream 1,fso.GetAbsolutePathName(n)
- v.Execute r
- v.Close
+  Dim v,r
+  Set v=db.OpenView(s)
+  Set r=inst.CreateRecord(1)
+  r.SetStream 1,fso.GetAbsolutePathName(n)
+  v.Execute r
+  v.Close
 End Sub
 Sql "CREATE TABLE `Property` (`Property` CHAR(72) NOT NULL, `Value` CHAR(0) NOT NULL PRIMARY KEY `Property`)"
 Sql "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductCode', '{A9206909-DFBA-45CD-B5EC-B2D835A634D2}')"
