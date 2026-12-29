@@ -21,7 +21,9 @@ partial class Island {
         public List<HappRow> locations=new List<HappRow>();
     }
     sealed class HappRow {
-        public int y,hash,ping=-1;
+        public int y,hash,latency=-1;
+        public bool fastest;
+        public byte[] pingLabel;
         public bool header,selected;
         public double scroll;
         public Bitmap label;
@@ -101,7 +103,7 @@ partial class Island {
                 }
                 // Append optional ping values without invalidating older cached catalogs.
                 w.Write(0x50494e47);
-                foreach(var group in c.groups)foreach(var row in group.locations)w.Write(row.ping);
+                foreach(var group in c.groups)foreach(var row in group.locations)w.Write(row.latency);
                 w.Flush();
                 using(var k=Registry.CurrentUser.CreateSubKey(prefs))
                     k.SetValue("HappLabels",ProtectedData.Protect(data.ToArray(),null,DataProtectionScope.CurrentUser),RegistryValueKind.Binary);
@@ -128,7 +130,7 @@ partial class Island {
                     }
                 }
                 if(r.BaseStream.Length-r.BaseStream.Position==4L*(1+c.Total) && r.ReadInt32()==0x50494e47)
-                    foreach(var group in c.groups)foreach(var row in group.locations)row.ping=Math.Max(-1,r.ReadInt32());
+                    foreach(var group in c.groups)foreach(var row in group.locations)row.latency=Math.Max(-1,r.ReadInt32());
                 if(c.activeGroup<0 || c.activeGroup>=c.groups.Count || c.activeServer<0 || c.activeServer>=Math.Max(1,c.groups[c.activeGroup].locations.Count))throw new IOException();
                 return c;
             }
@@ -167,7 +169,47 @@ partial class Island {
             }catch(Exception){}
             return shown;
         }
-        public HappView(string file,bool passive=false){
+        [DllImport("user32.dll",EntryPoint="SetWindowLongW")] static extern int ChangeStyle(IntPtr h,int index,int value);
+        int hiddenStyle;
+        bool concealed;
+        bool measure;
+        AutomationElement gauge;
+        bool FindTrayWindow(string file){
+            foreach(var p in Process.GetProcessesByName("Happ"))using(p){
+                try{
+                    if(!String.Equals(p.MainModule.FileName,file,StringComparison.OrdinalIgnoreCase))continue;
+                    uint target=(uint)p.Id;
+                    EnumWindows(delegate(IntPtr window,IntPtr ignored){
+                        uint owner;RECT rc;
+                        GetWindowThreadProcessId(window,out owner);
+                        if(owner!=target || IsWindowVisible(window) || !GetClientRect(window,out rc) || rc.r<650 || rc.b<330)return true;
+                        var el=AutomationElement.FromHandle(window);
+                        foreach(AutomationElement c in el.FindAll(TreeScope.Descendants,Condition.TrueCondition)){
+                            if(!c.Current.ClassName.StartsWith("TextField_"))continue;
+                            h=window;pid=owner;return false;
+                        }
+                        return true;
+                    },zero);
+                    if(h!=zero)return true;
+                }catch(Exception){}
+            }
+            return false;
+        }
+        public HappView(string file,bool passive=false,bool ping=false){
+            measure=ping;
+            if(ping && !Available()){
+                foreach(var process in Process.GetProcessesByName("Happ"))using(process){
+                    if(process.MainWindowHandle!=zero && IsIconic(process.MainWindowHandle) && String.Equals(process.MainModule.FileName,file,StringComparison.OrdinalIgnoreCase)){
+                        h=process.MainWindowHandle;pid=(uint)process.Id;minimized=true;break;
+                    }
+                }
+                if(h==zero && !FindTrayWindow(file))throw new IOException("Запустите Happ и сверните его в трей.");
+                hiddenStyle=GetWindowLong(h,-20);
+                if((hiddenStyle&0x80000)!=0 || (!minimized && IsWindowVisible(h)))throw Fail();
+                ChangeStyle(h,-20,hiddenStyle|0x800a0);
+                if(!SetLayeredWindowAttributes(h,0,0,2)){ChangeStyle(h,-20,hiddenStyle);throw Fail();}
+                concealed=true;ShowWindowAsync(h,4);Thread.Sleep(700);
+            }
             for(int n=0;n<20 && h==zero;n++){
                 foreach(var p in Process.GetProcessesByName("Happ"))using(p){
                     try{
@@ -176,7 +218,7 @@ partial class Island {
                     }catch(Exception){}
                 }
                 if(h==zero){
-                    if(passive)throw Fail();
+                    if(passive || ping)throw Fail();
                     if(n==0)Launch(file,"happ://open",false);
                     Thread.Sleep(210);
                 }
@@ -204,6 +246,13 @@ partial class Island {
                     }
                 }
                 if(x<1 || start<1)throw Fail();
+                if(ping){
+                    foreach(AutomationElement c in root.FindAll(TreeScope.Descendants,Condition.TrueCondition)){
+                        var b=c.Current.BoundingRectangle;
+                        if(c.Current.ClassName.StartsWith("ImageButton_") && Math.Abs(b.Y-origin.Y+P(38)-start)<=P(4)
+                            && Math.Abs(b.X-origin.X+P(60)-right)<=P(8) && Math.Abs(b.Width-P(20))<=P(3)){gauge=c;break;}
+                    }
+                }
                 if(right==0){right=(w+P(68))/2-P(18);bottom=height;}
                 if(right-x<P(210) || bottom-start<P(140))throw Fail();
             }catch{Dispose();throw;}
@@ -217,7 +266,12 @@ partial class Island {
             try{
                 if(Same() && range!=null && Math.Abs(range.Current.Value-original)>.01)range.SetValue(original);
             }catch(Exception){}
-            if(minimized && h!=zero && IsWindow(h) && GetForegroundWindow()!=h)ShowWindowAsync(h,7);
+            if(concealed && h!=zero){
+                ShowWindowAsync(h,minimized?7:0);
+                for(int n=0;n<40 && (minimized?!IsIconic(h):IsWindowVisible(h));n++)Thread.Sleep(25);
+                ChangeStyle(h,-20,hiddenStyle);concealed=false;
+            }
+            if(!measure && minimized && h!=zero && IsWindow(h) && GetForegroundWindow()!=h)ShowWindowAsync(h,7);
             h=zero;
         }
         Bitmap Frame(){
@@ -272,7 +326,7 @@ partial class Island {
                     object pattern;
                     if(e.TryGetCurrentPattern(ValuePattern.Pattern,out pattern))ms=ReadPingText(((ValuePattern)pattern).Current.Value,true);
                 }
-                if(ms>=0 && (trailing || row.ping<0))row.ping=ms;
+                if(ms>=0 && (trailing || row.latency<0))row.latency=ms;
             }catch(ElementNotAvailableException){}catch(InvalidOperationException){}
         }
         public List<HappRow> Page(double at){
@@ -300,7 +354,7 @@ partial class Island {
                     for(int i=P(13);i<P(30);i++)if(Math.Abs(img.GetPixel(x+i,y+P(24)).R-bg)>12){ys.Add(y);break;}
                 }
                 foreach(int y in ys)rows.Add(Label(img,y,false,at));
-                ReadVisiblePings(elements,o,rows);
+                ReadVisiblePings(elements,o,rows);if(measure && rows.Count>0)ReadTimes(img,rows);
                 // Happ paints its subscription headings outside the accessible server rows.
                 for(int y=start;y+P(50)<bottom;y++){
                     var c=img.GetPixel(x+P(10),y);
@@ -326,6 +380,79 @@ partial class Island {
                 if(different==0 || (k>=5 && different<=1))return k;
             }
             return 0;
+        }
+        // Green-channel 5x7 coverage samples for Happ's small fixed-width numerals.
+        // Match only the measured DPI and reject uncertain digits, never infer missing ones.
+        static readonly string[] digits={
+            "ALMOFFJADMIGABNKFAANJFABNGJADLBMMND","ADMJABLHJAAAFJAAAFJABAFJABAFJAAAFJA",
+            "EOLOEDBAFJAAAGIAAENCAHLBAELAAAHNNNM","ENLOCAAAIHAABLDAKOJBAAAGJAAAFKHMLOD",
+            "AACODAAJNDAFKLDCMBLDMHHMHGHGMHAAALD","ANNNHBMAAABMEBACJJOFAAAEMAAAELENMOD",
+            "AFOLICMBAAGJGFAHMHKLHIABNEKABNBLMNG","INNNOAAAIGAABMBAAHHAAAMCAADMAAAGIAA",
+            "BMMOEFKAELCNDIHBMMNFIHABNIHABNCNMOH","CNMOEHHADLJGABNEOHKMADHEMAAAGIEMMMB",
+            "AAAAAABBBAEMMOJEMADOEKACMEKACMEKACM"};
+        static int Distance(Bitmap img,int x,int y,int bg,int glyph){
+            int score=0;
+            for(int n=0;n<35;n++){
+                int level=Math.Max(0,img.GetPixel(x+n%5,y+n/5).G-bg)*15/Math.Max(1,255-bg);
+                int diff=level-(digits[glyph][n]-'A');score+=diff*diff;
+            }
+            return score;
+        }
+        static int Millis(Bitmap image,int edge,int cy){
+            int bg=image.GetPixel(edge-96,cy).G;
+            for(int y=cy-5;y<=cy-2;y++)for(int x=edge-55;x<=edge-50;x++){
+                if(Distance(image,x,y,bg,10)>130)continue;
+                int value=0,mult=1;
+                for(int pos=1;pos<=6;pos++){
+                    int left=x-5*pos,best=99999,num=-1;
+                    bool blank=true;
+                    for(int n=0;n<35;n++)if(image.GetPixel(left+n%5,y+n/5).G>bg+65){blank=false;break;}
+                    if(blank)return pos>1?value:-1;
+                    for(int d=0;d<10;d++){
+                        int score=Distance(image,left,y,bg,d);
+                        if(score<best){best=score;num=d;}
+                    }
+                    if(best>150)break;
+                    value+=num*mult;mult*=10;
+                }
+            }
+            return -1;
+        }
+        void ReadTimes(Bitmap image,List<HappRow> rows){
+            foreach(var row in rows){
+                if(scale==1 && row.latency<0)row.latency=Millis(image,right,row.y+P(24));
+                if(row.latency<0){
+                    var rect=new Rectangle(right-P(100),row.y+P(15),P(66),P(18));
+                    using(var sample=image.Clone(rect,PixelFormat.Format32bppRgb))
+                    using(var stream=new MemoryStream()){
+                        sample.Save(stream,ImageFormat.Png);row.pingLabel=stream.ToArray();
+                    }
+                }
+            }
+        }
+        public void StartTest(){
+            if(gauge==null || !Same())throw new IOException("Не найдена кнопка пинга в списке Happ.");
+            ((InvokePattern)gauge.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            Thread.Sleep(1200);
+            for(int n=0;n<45;n++){
+                if(!Same())throw Fail();
+                using(var img=Frame()){
+                    bool busy=false;
+                    foreach(AutomationElement el in root.FindAll(TreeScope.Descendants,Condition.TrueCondition)){
+                        if(!el.Current.ClassName.StartsWith("ServerItem_"))continue;
+                        Point origin=new Point();ClientToScreen(h,ref origin);
+                        int y=(int)el.Current.BoundingRectangle.Y-origin.Y;
+                        if(y<start || y+P(48)>bottom)continue;
+                        int lines=0;
+                        for(int j=P(15);j<P(33);j++){
+                            for(int i=P(36);i<P(70);i++)if(img.GetPixel(right-i,y+j).G>130){lines++;break;}
+                        }
+                        if(lines>0 && lines<=P(5)){busy=true;break;}
+                    }
+                    if(!busy && n>=3)return;
+                }
+                Thread.Sleep(1000);
+            }
         }
         public Catalog Read(){
             var result=new Catalog();var last=new List<HappRow>();Provider group=null;

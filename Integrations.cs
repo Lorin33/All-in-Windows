@@ -43,10 +43,32 @@ partial class Island {
         if(folderMode){RefreshBadges();StyleLinks(false,folderColor,folderScale,null);}
         CheckStatus();Tick();
     }
+    static readonly string[] vpnNames={"Happ","v2rayN","Hiddify","Incy"};
+    static int ClientId(string file){
+        string name=Path.GetFileNameWithoutExtension(file??"");
+        if(String.Equals(name,"IncyVPN",StringComparison.OrdinalIgnoreCase) || String.Equals(name,"Incy VPN",StringComparison.OrdinalIgnoreCase))return 3;
+        if(String.Equals(name,"HiddifyNext",StringComparison.OrdinalIgnoreCase))return 2;
+        return Array.FindIndex(vpnNames,n=>String.Equals(n,name,StringComparison.OrdinalIgnoreCase));
+    }
+    static string KnownVpn(int index){
+        using(var k=Registry.CurrentUser.OpenSubKey(prefs)){
+            var saved=k==null?null:k.GetValue("ClientPath"+index) as string;
+            if(ValidFile(saved,true) && ClientId(saved)==index)return saved;
+        }
+        string name=vpnNames[index];
+        foreach(var root in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs")}){
+            foreach(var dir in new[]{name,"Hiddify Next","Incy VPN","IncyVPN",@"FlyFrogLLC\Happ"}){
+                string file=Path.Combine(root,dir,name+".exe");
+                if(File.Exists(file))return file;
+                if(index==3 && dir.StartsWith("Incy")){file=Path.Combine(root,dir,dir+".exe");if(File.Exists(file))return file;}
+            }
+        }
+        return null;
+    }
     static bool ValidFile(string file,bool vpn){
         if(!File.Exists(file) || !Path.IsPathRooted(file))return false;
         string name=Path.GetFileName(file),dir=Path.GetDirectoryName(file);
-        if(vpn)return String.Equals(name,"Happ.exe",StringComparison.OrdinalIgnoreCase);
+        if(vpn)return name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) && ClientId(file)>=0;
         return name.StartsWith("general",StringComparison.OrdinalIgnoreCase) && name.EndsWith(".bat",StringComparison.OrdinalIgnoreCase)
             && File.Exists(Path.Combine(dir,"service.bat")) &&
             (File.Exists(Path.Combine(dir,@"bin\winws.exe")) || File.Exists(Path.Combine(dir,@"bin\winws2.exe")));
@@ -70,7 +92,7 @@ partial class Island {
         var info=new LinkStatus{generation=generation};
         try{
             info.vpnReady=ValidFile(vpn,true);info.zapReady=ValidFile(strategy,false);
-            info.vpnActive=info.vpnReady && Running("xray",Path.Combine(Path.GetDirectoryName(vpn),@"core\xray.exe"));
+            info.vpnActive=info.vpnReady && (ClientId(vpn)==0?Running("xray",Path.Combine(Path.GetDirectoryName(vpn),@"core\xray.exe")):Running(Path.GetFileNameWithoutExtension(vpn),vpn));
             info.zapActive=CurrentZap(strategy,out info.title);
         }catch(Exception){}
         return info;
@@ -121,6 +143,7 @@ partial class Island {
     void Connect(bool vpn){
         CheckStatus();
         if(vpn?!happReady:!zapReady){Go(vpn?2:3);return;}
+        if(vpn && ClientId(happ)>0){Launch(happ,"",false);return;}
         if(vpn && vpnMode==3){Go(2);return;}
         if(vpn && vpnMode==2){HappCommand(happ,"happ://open");return;}
         if(vpn)QuickVpn();
@@ -165,7 +188,7 @@ partial class Island {
         }
         protected override void Dispose(bool disposing){if(disposing){tip.Dispose();animate.Dispose();}base.Dispose(disposing);}
         public void RefreshState(){
-            string a=app.showVPN?"VPN  ·  "+(!app.happReady?"Настроить":new[]{"Подключить","Вкл. / выкл.","Открыть","Серверы"}[app.vpnMode])+(app.vpnRunning?"  ·  Ядро запущено":""):"";
+            string a=app.showVPN && ClientId(app.happ)>0?"Открыть "+vpnNames[ClientId(app.happ)]:app.showVPN?"VPN  ·  "+(!app.happReady?"Настроить":new[]{"Подключить","Вкл. / выкл.","Открыть","Серверы"}[app.vpnMode])+(app.vpnRunning?"  ·  Ядро запущено":""):"";
             string b=app.showZap?"Zapret  ·  "+(!app.zapReady?"Настроить":app.zapRunning?"Выключить":Path.GetFileName(app.zap)):"";
             string s=(a+"\n"+b).Trim()+"\nКиянка — открыть All in Windows\nПравая кнопка — настройки";
             double next=app.zapRunning?1:0;
@@ -175,13 +198,14 @@ partial class Island {
             desc=s;tip.SetToolTip(this,s);AccessibleName=s;Invalidate();
         }
         int Count{get{return 1+(app.showVPN?1:0)+(app.showZap?1:0);}}
+        public int MinimumSlot(int d){return Count*Math.Max(30,d*4/5);}
         public int RequiredWidth(int d){return Count==0?0:Count*(d+14+Math.Max(0,app.iconScale-100)*d/125)+8;}
         public void Place(Rectangle bar,int right){
             int d=bar.Height,w=RequiredWidth(d);
             if(Count==0){Hide();return;}
             if(right-w<bar.Left){
                 int available=right-bar.Left;
-                if(available>=Count*d)w=available;
+                if(available>=MinimumSlot(d))w=available;
                 else{
                     // A long row of application icons leaves no slot on the bar.
                     right=bar.Left+w;
@@ -244,7 +268,7 @@ partial class Island {
                 var accent=ink==Color.White?C(0x73ffcf):C(0x00634b);
                 if(i==Count-1){DrawHammer(g,x+w/2,d/2,Math.Min(d-5,d*app.iconScale/155),ink);continue;}
                 if(vpn){
-                    using(var f=new Font("Segoe UI",Math.Max(9,d*.36f*app.iconScale/100f),FontStyle.Bold,GraphicsUnit.Pixel))
+                    using(var f=new Font("Segoe UI",Math.Max(9,Math.Min(w*.35f,d*.36f*app.iconScale/100f)),FontStyle.Bold,GraphicsUnit.Pixel))
                         TextRenderer.DrawText(g,"VPN",f,new Rectangle(x,0,w,d-3),ink,TextFormatFlags.NoPadding|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
                     Fill(g,new Rectangle(x+w/2-9,d-9,18,3),2,live?accent:C(0x8293a8));
                 }else DrawLock(g,x+w/2-1,d/2,Math.Min(d*14/10,d*app.iconScale/100),latch,live?accent:ink);
@@ -364,6 +388,54 @@ partial class Island {
     }
     [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
     static extern int SHGetSetFolderCustomSettings(ref FolderSettings settings,string path,int mode);
+    // Add a removable icon override without discarding localized names or other settings.
+    static bool OverrideIni(string dir,string ini,string icon){
+        var attr=File.GetAttributes(ini);
+        if((attr&(FileAttributes.ReadOnly|FileAttributes.ReparsePoint))!=0)return false;
+        byte[] bytes=File.ReadAllBytes(ini);
+        var enc=System.Text.Encoding.Default;
+        if(bytes.Length>=2 && bytes[0]==255 && bytes[1]==254)enc=System.Text.Encoding.Unicode;
+        else if(bytes.Length>=3 && bytes[0]==239 && bytes[1]==187 && bytes[2]==191)enc=System.Text.Encoding.UTF8;
+        string original=enc.GetString(bytes);
+        if(!String.Equals(Convert.ToBase64String(enc.GetBytes(original)),Convert.ToBase64String(bytes)))return false;
+        const string header="[.ShellClassInfo]",marker=";AIW-Icon=",prefix=";AIW-Saved:";
+        int at=original.IndexOf(header,StringComparison.OrdinalIgnoreCase);
+        int skip=original.StartsWith("\uFEFF",StringComparison.Ordinal)?1:0;
+        const string extra=";AIW-Section\r\n";
+        string text=original;
+        if(at<0 && icon!=null && original.Substring(skip).TrimStart().StartsWith("[",StringComparison.Ordinal)){
+            text=original.Insert(skip,extra+header+"\r\n");
+            at=skip+extra.Length;
+        }
+        if(at<0 || (at>0 && text[at-1]!='\n' && text[at-1]!='\uFEFF'))return false;
+        at+=header.Length;
+        string pre=text.Substring(0,at),body=text.Substring(at);
+        bool readOnly=(File.GetAttributes(dir)&FileAttributes.ReadOnly)!=0;
+        var match=System.Text.RegularExpressions.Regex.Match(body,@"^\r\n;AIW-Icon=([01])\r\nIconResource=([^\r\n]+),0(?=\r?\n|$)");
+        if(match.Success){
+            if(!match.Groups[2].Value.StartsWith(IconRoot+@"\folder-",StringComparison.OrdinalIgnoreCase))return false;
+            readOnly=match.Groups[1].Value=="1";
+            body=body.Substring(match.Length).Replace("\n"+prefix,"\n");
+        }else if(icon==null || body.Contains(marker) || body.Contains(prefix))return false;
+        if(icon!=null){
+            body=System.Text.RegularExpressions.Regex.Replace(body,@"(?im)^(?=[ \t]*Icon(Resource|File|Index)[ \t]*=)",prefix);
+            body="\r\n"+marker+(readOnly?"1":"0")+"\r\nIconResource="+icon+",0"+body;
+        }
+        string output=pre+body;
+        if(icon==null && output.Substring(skip).StartsWith(extra+header+"\r\n",StringComparison.Ordinal))
+            output=output.Remove(skip,extra.Length+header.Length+2);
+        if(output==original || enc.GetString(enc.GetBytes(output))!=output)return false;
+        using(var stream=new FileStream(ini,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+            if(stream.Length!=bytes.Length)return false;
+            for(int i=0;i<bytes.Length;i++)if(stream.ReadByte()!=bytes[i])return false;
+            byte[] updated=enc.GetBytes(output);
+            stream.Position=0;stream.Write(updated,0,updated.Length);stream.SetLength(updated.Length);
+        }
+        var flags=File.GetAttributes(dir);
+        File.SetAttributes(dir,icon!=null || readOnly?flags|FileAttributes.ReadOnly:flags&~FileAttributes.ReadOnly);
+        SHChangeNotify(0x2000,0x2005,dir,zero);
+        return true;
+    }
     static bool ConfigureFolder(string dir,string icon){
         if(!PlainDirectory(dir))return false;
         string ini=Path.Combine(dir,"desktop.ini");
@@ -371,10 +443,10 @@ partial class Island {
         bool readOnly=(attributes&FileAttributes.ReadOnly)!=0;
         if(File.Exists(ini)){
             var info=new FileInfo(ini);
-            if(info.Length>4096 || (info.Attributes&FileAttributes.ReparsePoint)!=0)return false;
+            if(info.Length>65536 || (info.Attributes&FileAttributes.ReparsePoint)!=0)return false;
             string data=File.ReadAllText(ini);
             string start="[.ShellClassInfo]\r\nIconResource="+IconRoot+@"\folder-";
-            if(!data.StartsWith(start,StringComparison.Ordinal))return false;
+            if(!data.StartsWith(start,StringComparison.Ordinal))return OverrideIni(dir,ini,icon);
             int end=data.IndexOf(",0\r\n",start.Length,StringComparison.Ordinal);
             if(end<0)return false;
             string old=data.Substring(data.IndexOf("IconResource=",StringComparison.Ordinal)+13);
@@ -406,10 +478,24 @@ partial class Island {
 #endif
         }
     }
+    static IEnumerable<string> DesktopEntries(bool links){
+        var roots=new List<string>{UserDesktop};
+#if !WINTOOL_TEST
+        string shared=Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+        if(!String.Equals(shared,UserDesktop,StringComparison.OrdinalIgnoreCase))roots.Add(shared);
+#endif
+        foreach(string root in roots){
+            if(String.IsNullOrEmpty(root))continue;
+            string[] paths;
+            try{paths=links?Directory.GetFiles(root,"*.lnk"):Directory.GetDirectories(root);}
+            catch(IOException){continue;}catch(UnauthorizedAccessException){continue;}
+            foreach(string path in paths)yield return path;
+        }
+    }
     static void ClearBadges(){
         StyleLinks(true,0,0,null);
         try{
-            foreach(string path in Directory.GetDirectories(UserDesktop)){
+            foreach(string path in DesktopEntries(false)){
                 try{ConfigureFolder(path,null);}catch(IOException){}catch(UnauthorizedAccessException){}
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}
@@ -474,13 +560,13 @@ partial class Island {
             foreach(int delay in new[]{0,450}){
                 System.Threading.Thread.Sleep(delay);
                 try{
-                    foreach(var dir in Directory.GetDirectories(UserDesktop)){
+                    foreach(var dir in DesktopEntries(false)){
                         try{
                             string ini=Path.Combine(dir,"desktop.ini");
                             if(!PlainDirectory(dir) || !File.Exists(ini))continue;
                             var info=new FileInfo(ini);
-                            if(info.Length>4096 || (info.Attributes&FileAttributes.ReparsePoint)!=0 ||
-                               !File.ReadAllText(ini).StartsWith("[.ShellClassInfo]\r\nIconResource="+IconRoot+@"\folder-",StringComparison.Ordinal))continue;
+                            if(info.Length>65536 || (info.Attributes&FileAttributes.ReparsePoint)!=0 ||
+                               !File.ReadAllText(ini).Contains("IconResource="+IconRoot+@"\folder-"))continue;
                             RefreshThumbnail(dir);
                             // Deliver attributes before requesting a fresh icon. Let Explorer
                             // finish each notification before refreshing the desktop view.
@@ -512,9 +598,9 @@ partial class Island {
         StyleLinks(false,folderColor,folderScale,null);
         try{
 
-            foreach(string path in Directory.GetDirectories(UserDesktop)){
+            foreach(string path in DesktopEntries(false)){
                 try{
-                    if((File.GetAttributes(path)&(FileAttributes.Hidden|FileAttributes.System|FileAttributes.ReparsePoint))==0)
+                    if((File.GetAttributes(path)&(FileAttributes.Hidden|FileAttributes.ReparsePoint))==0)
                         ConfigureFolder(path,FolderIcon(folderColor,folderScale,MediaKind(path)));
                 }catch(IOException){}catch(UnauthorizedAccessException){}
             }
@@ -525,7 +611,8 @@ partial class Island {
         if(!folderMode || paused || spots==null)return;
         bool changedIcon=false;
         foreach(var spot in spots){
-            if(!String.Equals(Path.GetDirectoryName(spot.path),UserDesktop,StringComparison.OrdinalIgnoreCase))continue;
+            if(!String.Equals(Path.GetDirectoryName(spot.path),UserDesktop,StringComparison.OrdinalIgnoreCase)
+                && !String.Equals(Path.GetDirectoryName(spot.path),Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),StringComparison.OrdinalIgnoreCase))continue;
             try{
                 changedIcon|=ConfigureFolder(spot.path,FolderIcon(folderColor,folderScale,MediaKind(spot.path)));
             }catch(IOException){}catch(UnauthorizedAccessException){}
@@ -609,7 +696,8 @@ partial class Island {
             bool linksChanged=false;
             try{
                 long signature=0;
-                foreach(string file in Directory.GetFiles(UserDesktop,"*.lnk"))
+                foreach(string dir in DesktopEntries(false))signature^=dir.GetHashCode();
+                foreach(string file in DesktopEntries(true))
                     signature^=File.GetLastWriteTimeUtc(file).Ticks^file.GetHashCode();
                 if(signature!=linkSignature || cachedLinks==null){
                     var links=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
@@ -623,7 +711,7 @@ partial class Island {
                 if(list!=desktop || generation!=folderGeneration || paused || !folderMode)return;
                 if(found==null)return;
                 spots=found;scan.Restart();RefreshBadges();
-                if(linksChanged)StyleLinks(false,folderColor,folderScale,null);
+                if(linksChanged)ApplyFolderStyle();
             });}catch(InvalidOperationException){}
         });
     }

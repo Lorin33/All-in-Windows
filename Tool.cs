@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyCompany("Lorin")]
 [assembly:System.Reflection.AssemblyProduct("All in Windows")]
 [assembly:System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly:System.Reflection.AssemblyVersion("1.10.49.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.10.49.0")]
+[assembly:System.Reflection.AssemblyVersion("1.10.54.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.10.54.0")]
 
 partial class Island : Form {
     static IntPtr zero=IntPtr.Zero;
@@ -961,6 +961,11 @@ partial class Island : Form {
         try{Arrange();}catch(COMException){}catch(InvalidCastException){}
         finally{Stack();updating=false;}
     }
+    static int FitSingleScreen(int left,Rectangle bar,int width,int reserve,int trayWidth,int padding,bool grouped){
+        int right=bar.Right-trayWidth-padding;
+        if(grouped)right-=bar.Height+Math.Max(10,bar.Height*2/5)+Math.Max(8,bar.Height/4);
+        return Math.Min(left,Math.Max(bar.Left+reserve,right-width));
+    }
     static int GroupLeft(Rectangle bar,Rectangle parent,int prefix,int width,int reserve,bool center){
         int minimum=Math.Max(bar.Left,parent.Left-prefix);
         int limit=Math.Max(minimum,parent.Right-prefix-width);
@@ -1106,6 +1111,15 @@ partial class Island : Form {
         int reserve=links==0?(background?islandPad:0):links+gap+4;
         if(nativeStrip)reserve+=parent.Left-r.Left;
         int left=GroupLeft(r,parent,prefix,width,reserve,centered);
+        bool oneScreen=SystemInformation.MonitorCount==1;
+        if(oneScreen){
+            var trayWindow=Child(bar,"TrayNotifyWnd");
+            if(trayWindow!=zero && IsWindowVisible(trayWindow)){
+                int tw=Rect(trayWindow).Width;
+                int compact=links==0?reserve:quick.MinimumSlot(r.Height)+gap+4+(nativeStrip?parent.Left-r.Left:0);
+                left=FitSingleScreen(left,r,total,compact,tw,islandPad,groupTray);
+            }
+        }
         int pos=Math.Max(0,left+prefix-parent.Left);
         if(pos==0)left=parent.Left-prefix;
         RememberButton(list);
@@ -1113,7 +1127,7 @@ partial class Island : Form {
         MoveButton(list,parent,pos);
         foreach(var button in pinnedPrefix)MoveButton(button.Key,r,button.Value);
         PlaceSearch(r,bar);
-        if(single)for(IntPtr side=zero;(side=FindWindowEx(zero,side,"Shell_SecondaryTrayWnd",null))!=zero;){
+        if(single && !oneScreen)for(IntPtr side=zero;(side=FindWindowEx(zero,side,"Shell_SecondaryTrayWnd",null))!=zero;){
             if(IsWindowVisible(side)){hidden.Add(side);ShowWindowAsync(side,0);}
             if(hidden.Contains(side) && !IsWindowVisible(side))Expand(side);
         }
@@ -1125,7 +1139,7 @@ partial class Island : Form {
         if(!overflowOpen && !fullScreen && (alpha==100 || shellOpen) && clearPanel && topBand && !SystemInformation.HighContrast)
             tileMask.Render(bar,r,new Rectangle(left,r.Top,total,r.Height),BackColor,islandPad);
         else tileMask.Hide();
-        
+
         var target=new Rectangle(left-islandPad,r.Top,total+2*islandPad,r.Height);
         if(Bounds!=target || !Visible){
             Bounds=target;

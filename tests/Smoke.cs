@@ -98,6 +98,8 @@ partial class Island {
         Check(mix[0]==7 && new System.Collections.Generic.HashSet<int>(mix).Count==12,"Shuffle permutation, preserve current");
         Check(Music.TrackOrder(1,0,true,new Random())[0]==0 && Music.TrackOrder(0,0,true,new Random()).Length==0,"Tiny playlists");
         var task=new Rectangle(0,1040,1920,40);
+        Check(ClientId("v2rayN.exe")==1 && ClientId("hiddify.exe")==2 && ClientId("other.exe")==-1,"VPN client selection");
+        Check(FitSingleScreen(300,new Rectangle(0,0,1280,40),680,148,250,18,true)==266,"Single monitor tray reserve");
         var parent=new Rectangle(392,1040,1200,40);
         Check(NativeButtonX("Start",689)==0 && NativeButtonX("TrayButton",48)==48,"Recover displaced Start without moving search");
         Check(GroupLeft(task,parent,392,500,165,true)==514 && GroupLeft(task,parent,392,500,165,false)==165,"Wide search and left alignment");
@@ -172,6 +174,13 @@ partial class Island {
                 Check(targets.ContainsKey("DriveFolder") && targets["DriveFolder"]==external && ReadLink(readShortcut(),"IconLocation").Contains("folder-solid-2-100.ico"),"Style desktop link to external folder");
                 StyleLinks(true,0,0,null);
                 Check(ReadLink(readShortcut(),"IconLocation")==originalIcon && !File.Exists(Path.Combine(external,"desktop.ini")),"Restore shortcut without modifying target");
+                shortcut=readShortcut();
+                LinkCall(shortcut,"TargetPath",BindingFlags.SetProperty,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"));
+                LinkCall(shortcut,"Arguments",BindingFlags.SetProperty,"/e,\""+external+"\"");
+                LinkCall(shortcut,"Save",BindingFlags.InvokeMethod);
+                StyleLinks(false,2,100,null);
+                Check(ReadLink(readShortcut(),"IconLocation").Contains("folder-solid-2-100.ico"),"Explorer folder shortcut");
+                StyleLinks(true,0,0,null);
                 File.Delete(testLink);
                 string ini=Path.Combine(sample,"desktop.ini");
                 string art=FolderIcon(0,100);
@@ -204,6 +213,13 @@ partial class Island {
                 app.SetFolderMode(true);
                 Check(File.ReadAllText(ini)==FolderConfig(FolderIcon(5,100),false),"Re-enable restores chosen color");
                 ClearBadges();Check(!File.Exists(ini) && (File.GetAttributes(sample)&FileAttributes.ReadOnly)==0,"Restore native folder");
+                string priorIni="[.ShellClassInfo]\r\nLocalizedResourceName=Example\r\nIconResource=old.ico,0\r\n";
+                File.WriteAllText(ini,priorIni,System.Text.Encoding.Unicode);
+                Check(ConfigureFolder(sample,art) && File.ReadAllText(ini).Contains("LocalizedResourceName=Example"),"Style existing folder settings");
+                Check(ConfigureFolder(sample,null) && File.ReadAllText(ini)==priorIni,"Restore previous icon settings");
+                priorIni="[ViewState]\r\nMode=\r\n";
+                File.WriteAllText(ini,priorIni,System.Text.Encoding.Unicode);
+                Check(ConfigureFolder(sample,art) && ConfigureFolder(sample,null) && File.ReadAllText(ini)==priorIni,"Restore ViewState settings");
                 File.WriteAllText(ini,"custom");
                 Check(!ConfigureFolder(sample,art) && File.ReadAllText(ini)=="custom","Keep existing desktop.ini");
                 File.Delete(ini);
@@ -459,11 +475,15 @@ partial class Island {
                     Check(inert,"Taskbar preview has no actions");
                     Check(form.Text=="All in Windows · WinTool","Windows mode on startup");
                     Snap(form,"windows");
+                    var oldClient=app.happ;app.happ="v2rayN.exe";form.SelectTab(2);Pump(320);Snap(form,"externalvpn");
+                    Check(ClientId("INCY.exe")==3 && ClientId("IncyVPN.exe")==3,"Incy client");
+                    app.happ=oldClient;
                     form.SelectTab(6);Pump(260);Snap(form,"utilities");
                     bool styled=false;
                     form.BeginInvoke((Action)delegate{
                         foreach(Form dialog in Application.OpenForms)if(dialog.Modal && dialog.Owner==form){
-                            foreach(Control c in dialog.Controls)if(c is TrackBar)((TrackBar)c).Value=81;
+                            foreach(Control c in dialog.Controls)if(c is OpacityRail)((OpacityRail)c).Value=81;
+                            Snap(dialog,"appearance");
                             styled=true;dialog.DialogResult=DialogResult.OK;return;
                         }
                     });
@@ -505,7 +525,7 @@ partial class Island {
                     }
                     keyPanel.Show();Pump(60);Snap(keyPanel,"keyboard");
                     TestDialog(keyPanel,"⚙",delegate(Form editor){
-                        PressWidget(editor,"Z");PressWidget(editor,"V");PressWidget(editor,"Сохранить");
+                        PressWidget(editor,"Z");PressWidget(editor,"V");Snap(editor,"keysettings");PressWidget(editor,"Сохранить");
                     });
                     Check(!keyPanel.UpdateKey(13,true) && keyPanel.UpdateKey(14,true),"Key selection is respected");
                     PressWidget(keyPanel,"▴");
@@ -607,7 +627,7 @@ partial class Island {
                     form.ClientSize=new Size(810,900);Pump(580);Snap(form,"tall");Check((int)typeof(Home).GetField("navExtra",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form)>220,"Tall sidebar fills available height");form.Bounds=oldBounds;Pump(80);
                     form.SelectTab(4);Pump(280);Snap(form,"folders");
                     form.SelectTab(0);Pump(280);
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.49")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.54")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
                     app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){

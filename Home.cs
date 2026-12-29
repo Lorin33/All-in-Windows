@@ -60,7 +60,7 @@ partial class Island {
             VisibleChanged+=delegate{if(!app.music.IsDisposed)app.music.Observe(tab==5 && Visible);};
             InitMotion();Shown+=delegate{
                 LoadPage();
-                if(catalog==null && app.happReady && HappView.Available())Scan(null,false,true);
+                if(ClientId(app.happ)==0 && catalog==null && app.happReady && HappView.Available())Scan(null,false,true);
             };
             using(var k=Registry.CurrentUser.OpenSubKey(runKey))auto=k!=null && k.GetValue(NameApp)!=null;
             motion.Tick+=delegate{
@@ -192,7 +192,7 @@ partial class Island {
                 frames.Interval=quiet?65:animating?15:33;
                 if(animating)Invalidate();
                 else if(HideAd)frames.Stop();
-                else if(paintedFrame!=BannerIndex)Invalidate(Rectangle.Ceiling(new RectangleF(14*Zoom,(427+navExtra)*Zoom,176*Zoom,99*Zoom)));
+                else if(paintedFrame!=BannerIndex)Invalidate(BannerPixels());
             };
             Deactivate+=delegate{popup=null;Invalidate();};
         }
@@ -201,6 +201,11 @@ partial class Island {
             using(var reader=new BinaryReader(src)){
                 for(int i=0;i<compressed.Length;i++)compressed[i]=reader.ReadBytes(reader.ReadInt32());
             }
+        }
+        Rectangle BannerPixels(){
+            float z=Zoom;
+            return Rectangle.FromLTRB((int)Math.Floor(14*z),(int)Math.Floor((427+navExtra)*z),
+                (int)Math.Ceiling(190*z),(int)Math.Ceiling((526+navExtra)*z));
         }
         void PaintBanner(Graphics g){
             if(HideAd)return;
@@ -217,7 +222,17 @@ partial class Island {
                     banner[index]=img;compressed[index]=null;
                 }
             }
-            g.DrawImage(banner[index],14,427+navExtra,176,99);
+            var state=g.Save();
+            var box=new Rectangle(14,427+navExtra,176,99);
+            g.SetClip(box,CombineMode.Intersect);
+            using(var brush=new SolidBrush(side))g.FillRectangle(brush,box);
+            g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode=PixelOffsetMode.Half;
+            using(var attr=new System.Drawing.Imaging.ImageAttributes()){
+                attr.SetWrapMode(WrapMode.TileFlipXY);
+                g.DrawImage(banner[index],box,0,0,176,99,GraphicsUnit.Pixel,attr);
+            }
+            g.Restore(state);
         }
         void Choose(int n){
             var p=popup;popup=null;
@@ -317,7 +332,7 @@ partial class Island {
         }
         void PaintWindows(PaintEventArgs e){
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            if(new Rectangle(14,427+navExtra,176,99).Contains(e.ClipRectangle)){PaintBanner(g);return;}
+            if(!HideAd && navExtra==extraY && new Rectangle(14,427+navExtra,176,99).Contains(e.ClipRectangle)){PaintBanner(g);return;}
             long now=loop.ElapsedMilliseconds;
             switchStep=1-Math.Exp(-(switching?Math.Min(80,now-lastSwitchFrame):16)/54.0);
             lastSwitchFrame=now;
@@ -387,7 +402,8 @@ partial class Island {
             if(!app.folded)Txt(g,"\uE767   \uE701   \uE823",new Rectangle(ax+36,109,86,52),14,white,false,1,"Segoe MDL2 Assets");
             Section(g,199,147);
             Toggle(g,248,205,252,"Центрировать значки",app.centered,delegate{app.centered=!app.centered;app.Save();});
-            Toggle(g,506,205,271,"Только основной экран",app.single,delegate{app.single=!app.single;app.Save();});
+            if(SystemInformation.MonitorCount==1)Txt(g,"Один экран · авторазмер",new Rectangle(515,205,252,42),14,mint);
+            else Toggle(g,506,205,271,"Только основной экран",app.single,delegate{app.single=!app.single;app.Save();});
             Toggle(g,248,248,252,"Прозрачная панель",app.clearPanel,delegate{app.clearPanel=!app.clearPanel;app.Save();});
             Toggle(g,506,248,271,"Системные значки",app.groupTray,delegate{app.groupTray=!app.groupTray;app.Save();});
             Button(g,250,294,220,app.autoHideBar?"Закрепить панель":"Скрывать панель",app.ChangeAutoHide,true,36);
@@ -683,24 +699,32 @@ partial class Island {
             Button(g,256,535,280,app.testingFlow?"Идёт тест…":"Проверить все BAT",delegate{if(flow==null)PickFile(false);else if(!updatingIp)app.RunQuality(flow);});
             Button(g,546,535,220,"Меню service.bat",delegate{if(app.zapReady)Launch(Path.Combine(Path.GetDirectoryName(app.zap),"service.bat"),"",true);else PickFile(false);});
         }
-        void Scan(HappRow choice,bool connect,bool passive=false){
-            if(loading || !app.happReady)return;
+        void Scan(HappRow choice,bool connect,bool passive=false,bool ping=false){
+            if(loading || !app.happReady || ClientId(app.happ)!=0)return;
             string file=app.happ;loading=true;popup=null;
             int request=passive?0:System.Threading.Interlocked.Increment(ref happAction);
-            vpnNote=choice==null?"Читаем список серверов…":choice.header?"Раскрываем подписку…":"Проверяем выбранный сервер…";
+            vpnNote=ping?"Happ проверяет пинг серверов…":choice==null?"Читаем список серверов…":choice.header?"Раскрываем подписку…":"Проверяем выбранный сервер…";
             Invalidate();
             System.Threading.ThreadPool.QueueUserWorkItem(delegate{
                 Catalog result=null;string note="";
                 bool openedForScan=!passive && !HappView.Available();
                 try{
-                    using(var happ=new HappView(file,passive)){
+                    using(var happ=new HappView(file,passive,ping)){
+                        if(ping)happ.StartTest();
                         if(connect && app.tunnel!=0)happ.SetMode(app.tunnel);
                         if(choice!=null)happ.Choose(choice);
                         if(choice==null)result=happ.Read();
                     }
                     if(choice!=null && choice.header)using(var reopened=new HappView(file))result=reopened.Read();
+                    if(ping && result!=null){
+                        int best=int.MaxValue,measured=0;
+                        foreach(var group in result.groups)foreach(var row in group.locations)
+                            if(row.latency>=0){best=Math.Min(best,row.latency);measured++;}
+                        foreach(var group in result.groups)foreach(var row in group.locations)row.fastest=row.latency==best;
+                        note=measured==0?"Пинг показан в строках серверов Happ.":"Получено "+measured+" из "+result.Total+"   ·   Лучший пинг "+best+" мс";
+                    }
                     if(result!=null)SaveCache(result,file);
-                    if(!passive && !connect && openedForScan)HideHappWindow(file,request);
+                    if(!ping && !passive && !connect && openedForScan)HideHappWindow(file,request);
                 }catch(Exception e){note=e is IOException?ClientMessage(e.Message):"Не удалось прочитать список. Откройте главный экран VPN-клиента.";}
                 try{BeginInvoke(new Action(delegate{
                     loading=false;popup=null;
@@ -722,19 +746,42 @@ partial class Island {
         }
         void DrawName(Graphics g,HappRow row,Rectangle r,int idx){
             if(row==null){Txt(g,"Подписка "+(idx+1),r,14,white);return;}
+            if(row.latency>=0){
+                string text=(row.fastest?"★  ":"")+row.latency+" мс";
+                var color=PingColor(row.latency);
+                Txt(g,text,new Rectangle(r.Right-105,r.Y,102,r.Height),14,color,true,2);r.Width-=110;
+            }
+            else if(row.pingLabel!=null){
+                using(var stream=new MemoryStream(row.pingLabel))
+                using(var sample=Image.FromStream(stream))g.DrawImage(sample,new Rectangle(r.Right-94,r.Y+(r.Height-24)/2,88,24));
+                r.Width-=100;
+            }
             var img=row.label;var clip=g.Save();g.SetClip(r,System.Drawing.Drawing2D.CombineMode.Intersect);
             if(img.Height<=39)g.DrawImage(img,r.X,r.Y+(r.Height-img.Height)/2,img.Width,img.Height);
             else{int h=row.header?24:37;g.DrawImage(img,new Rectangle(r.X,r.Y+(r.Height-h)/2,img.Width*h/img.Height,h));}
             g.Restore(clip);
         }
-        void DrawServer(Graphics g,HappRow row,Rectangle r,int idx){
-            var name=r;name.Width=Math.Max(0,name.Width-91);
-            DrawName(g,row,name,idx);
-            Txt(g,PingText(row.ping),new Rectangle(r.Right-84,r.Y,80,r.Height),13,PingColor(row.ping),true,2);
+        void SetClient(string file){
+            using(var key=Registry.CurrentUser.CreateSubKey(prefs)){
+                if(ValidFile(app.happ,true))key.SetValue("ClientPath"+ClientId(app.happ),app.happ);
+                key.SetValue("ClientPath"+ClientId(file),file);
+            }
+            if(catalog!=null)catalog.Dispose();
+            catalog=null;provider=0;app.happ=file;app.SaveExtras();LoadPage();Invalidate();
         }
         void VpnPage(Graphics g){
             Section(g,83,122);
             Toggle(g,248,88,530,"Кнопка VPN слева от «Пуска»",app.showVPN,delegate{app.showVPN=!app.showVPN;app.SaveExtras();});
+            int client=Math.Max(0,ClientId(app.happ));
+            if(client>0){
+                Txt(g,"Кнопка на островке открывает "+vpnNames[client],new Rectangle(256,137,510,46),17,white,true);
+                Section(g,217,225);
+                Txt(g,vpnNames[client],new Rectangle(256,231,350,43),21,white,true);
+                Txt(g,!app.happReady?"Укажите путь к EXE":app.vpnRunning?"Приложение запущено":"Приложение не запущено",new Rectangle(256,278,480,28),15,app.vpnRunning?mint:muted);
+                Txt(g,"Сервер и подключение выбираются в самом клиенте.",new Rectangle(256,311,510,30),14,muted);
+                Button(g,256,371,510,"Открыть "+vpnNames[client],delegate{if(app.happReady)app.Connect(true);else PickFile(true,client);},true);
+                ClientPicker(g,client);return;
+            }
             SelectBox(g,256,127,245,"По нажатию",new[]{"Подключить","Вкл. / выкл.","Открыть VPN-клиент","Выбрать сервер"},app.vpnMode,delegate(int i){app.vpnMode=i;app.SaveExtras();});
             SelectBox(g,521,127,245,"Режим подключения",new[]{"Как в клиенте","Прокси","TUN"},app.tunnel,delegate(int i){if(!loading){app.tunnel=i;app.SaveExtras();vpnNote="Режим применится при подключении."; }});
             Section(g,217,279);
@@ -750,7 +797,7 @@ partial class Island {
             if(ready && group.locations.Count!=0){
                 SelectBox(g,256,302,510,"Сервер   ·   "+group.locations.Count+"   ·   пинг по данным Happ",new string[group.locations.Count],server,
                     delegate(int n){if(loading)return;server=n;vpnNote="Нажмите «Подключить», чтобы применить выбор.";},
-                    delegate(Graphics canvas,int n,Rectangle r){DrawServer(canvas,group.locations[n],r,n);},46);
+                    delegate(Graphics canvas,int n,Rectangle r){DrawName(canvas,group.locations[n],r,n);},46);
             }else if(ready)Button(g,256,326,510,"Раскрыть подписку",delegate{Scan(group.heading,false);});
             Txt(g,vpnNote=="" && ready?"Подписок — "+catalog.groups.Count+"     Серверов — "+catalog.Total:vpnNote,new Rectangle(254,384,519,39),14,muted);
             Button(g,256,436,247,"Отключить",delegate{if(app.happReady && !loading)HappCommand(app.happ,"happ://disconnect");});
@@ -759,11 +806,21 @@ partial class Island {
                 if(!ready || group.locations.Count==0){if(!app.happReady)PickFile(true);else Scan(ready?group.heading:null,false);return;}
                 Scan(group.locations[server],true);
             },true);
-            Section(g,508,92);
-            Txt(g,app.vpnRunning?"VPN  ·  Ядро запущено":"VPN-клиент",new Rectangle(255,521,291,27),14,app.vpnRunning?mint:white,true);
-            Button(g,535,536,104,"Открыть",delegate{if(app.happReady)HappCommand(app.happ,"happ://open");else PickFile(true);});
-            Txt(g,app.happReady?"Приложение найдено":"Укажите путь к приложению",new Rectangle(255,549,274,28),13,muted);
-            Button(g,648,536,119,"Путь",delegate{if(!loading)PickFile(true);});
+            ClientPicker(g,client);
+        }
+        void ClientPicker(Graphics g,int client){
+            Section(g,507,94);
+            if(client==0)Button(g,570,514,197,loading?"Подождите…":"Проверить пинг",delegate{if(!loading && !app.vpnBusy)Scan(null,false,false,true);},false,27);
+            SelectBox(g,256,516,255,"VPN-клиент",vpnNames,client,delegate(int i){
+                if(loading || app.vpnBusy || i==client)return;
+                string file=KnownVpn(i);
+                if(file==null)PickFile(true,i);else SetClient(file);
+            });
+            Button(g,525,545,119,"Открыть",delegate{
+                if(!app.happReady)PickFile(true);
+                else if(client==0)HappCommand(app.happ,"happ://open");else app.Connect(true);
+            });
+            Button(g,651,545,116,"Путь",delegate{if(!loading && !app.vpnBusy)PickFile(true);});
         }
         void FolderPage(Graphics g){
             Section(g,83,167);
@@ -800,18 +857,18 @@ partial class Island {
             Txt(g,"Размер значков",new Rectangle(256,546,325,35),14,muted);
             Txt(g,size+" px",new Rectangle(610,546,154,35),14,white,true,2);
         }
-        void PickFile(bool vpn){
+        void PickFile(bool vpn,int expected=-1){
             using(var dlg=new OpenFileDialog()){
-                dlg.Title=vpn?"Выберите VPN-клиент":"Выберите стратегию в папке Flowseal";
+                dlg.Title=vpn?(expected<0?"Выберите Happ, v2rayN, Hiddify или Incy":"Укажите EXE для "+vpnNames[expected]):"Выберите стратегию в папке Flowseal";
                 dlg.Filter=vpn?"Приложения Windows|*.exe":"Стратегии Flowseal|general*.bat";
                 dlg.RestoreDirectory=true;
                 var dir=Path.GetDirectoryName(vpn?app.happ:app.zap);
                 if(Directory.Exists(dir))dlg.InitialDirectory=dir;
                 if(dlg.ShowDialog(this)!=DialogResult.OK)return;
-                if(!ValidFile(dlg.FileName,vpn)){
+                if(!ValidFile(dlg.FileName,vpn) || (expected>=0 && ClientId(dlg.FileName)!=expected)){
                     MessageBox.Show(this,vpn?"Выберите исполняемый файл поддерживаемого VPN-клиента.":"Выберите general*.bat рядом с service.bat и папкой bin.",NameApp);return;
                 }
-                if(vpn){if(catalog!=null)catalog.Dispose();catalog=null;app.happ=dlg.FileName;}
+                if(vpn){SetClient(dlg.FileName);return;}
                 else{app.zap=dlg.FileName;flowNote="";app.testStatus="";}
                 app.SaveExtras();LoadPage();
             }

@@ -89,6 +89,9 @@ partial class Island {
         static extern IntPtr SendMessageW(IntPtr hwnd,int message,IntPtr wp,IntPtr lp);
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;var state=g.Save();
+            if(!modeTimer.Enabled && !inGame && !HideAd && navExtra==extraY && e.ClipRectangle==BannerPixels()){
+                g.ScaleTransform(Zoom,Zoom);PaintBanner(g);g.Restore(state);return;
+            }
             g.ScaleTransform(Zoom,Zoom);
             var clip=e.ClipRectangle;
             if(Zoom!=1 || extraX!=0 || extraY!=0)clip=new Rectangle(0,0,vw,vh);

@@ -20,16 +20,46 @@ partial class Island {
                 }
             }finally{hub.Enable(hub.enabled);Invalidate();}
         }
+        static void UtilityIcon(Graphics g,int kind,int x,int y,Color color){
+            var state=g.Save();
+            g.TranslateTransform(x,y);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using(var p=new Pen(color,1.65f)){
+                p.StartCap=p.EndCap=System.Drawing.Drawing2D.LineCap.Round;
+                p.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;
+                if(kind==0){
+                    g.DrawEllipse(p,-9,-9,18,18);g.DrawLines(p,new[]{new Point(0,-5),Point.Empty,new Point(4,2)});
+                }else if(kind==1){
+                    using(var path=Round(new Rectangle(-8,-9,16,18),5))g.DrawPath(p,path);
+                    g.DrawLine(p,-4,-4,4,-4);g.DrawLine(p,-4,0,4,0);g.DrawLine(p,-4,4,1,4);
+                }else if(kind==2){
+                    using(var path=Round(new Rectangle(-11,-7,22,14),5))g.DrawPath(p,path);
+                    for(int j=-3;j<=0;j+=3)for(int i=-7;i<=7;i+=3)g.DrawLine(p,i,j,i+.4f,j);
+                    g.DrawLine(p,-4,3,4,3);
+                }else{
+                    for(int i=0;i<4;i++){g.DrawLines(p,new[]{new Point(-9,-4),new Point(-9,-9),new Point(-4,-9)});g.RotateTransform(90);}
+                    g.DrawEllipse(p,-3,-3,6,6);
+                }
+            }
+            g.Restore(state);
+        }
         void ToolsPage(Graphics g){
             var hub=app.toolsHub;
-            Section(g,83,261);
             for(int i=0;i<4;i++){
-                int n=i,y=94+i*60;
-                Txt(g,ToolsHub.labels[i],new Rectangle(254,y,320,31),16,white,true);
-                Txt(g,ToolsHub.hints[i],new Rectangle(254,y+27,302,23),13,muted);
+                int n=i,y=91+i*65;
+                var row=new Rectangle(234,y-5,558,57);
+                Fill(g,row,15,card);
+                Fill(g,new Rectangle(247,y+5,37,37),11,Color.FromArgb(26,accents[i]));
+                UtilityIcon(g,i,265,y+23,accents[i]);
+                Txt(g,ToolsHub.labels[i],new Rectangle(296,y,266,25),15,white,true);
+                Txt(g,ToolsHub.hints[i],new Rectangle(296,y+23,270,22),12,muted);
                 bool on=i<3 && hub.windows[i].Visible;
-                if(i<3)Button(g,565,y+7,51,"⚙",delegate{hub.windows[n].Customize(this);});
-                Button(g,627,y+7,143,i==3?"Выделить":on?"Скрыть":"Показать",delegate{hub.Run(n);},!on);
+                if(i<3){
+                    var gear=new Rectangle(572,y+5,38,38);
+                    Fill(g,gear,11,gear.Contains(pointer)?C(0x404c60):C(0x2d3545));
+                    Txt(g,"\uE713",gear,17,white,false,1,"Segoe MDL2 Assets");
+                    Hit(gear,delegate{hub.windows[n].Customize(this);});
+                }
+                Button(g,620,y+5,156,i==3?"Выделить":on?"Скрыть":"Показать",delegate{hub.Run(n);},!on);
             }
             Section(g,355,246);
             Toggle(g,248,363,530,"Горячие клавиши · нажмите сочетание для смены",hub.enabled,delegate{
@@ -235,7 +265,7 @@ partial class Island {
 
     sealed class ToolsHub:NativeWindow,IDisposable {
         public static readonly string[] labels={"Часы, таймер и секундомер","Заметки и задачи","Раскладка и нажатия","Снимок области","Открыть утилиты"};
-        public static readonly string[] hints={"Переключайте режимы на виджете","Список, чек-лист и бартер с закреплением","Язык, Caps / Num и счётчики игровых клавиш","Папка из настроек и копия в буфере"};
+        public static readonly string[] hints={"Переключайте режимы на виджете","Список, чек-лист и бартер с закреплением","Язык, Caps / Num и счётчики нажатий","Папка из настроек и копия в буфере"};
         public readonly FloatPanel[] windows={new TimePanel(),new NotesPanel(),new KeysPanel()};
         public bool enabled;
         public readonly bool[] bound=new bool[5],native=new bool[5];
@@ -379,10 +409,10 @@ partial class Island {
             var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             var widget=Parent as FloatPanel;
-            if(widget!=null)MeterSurface(g,new Rectangle(-Left,-Top,Parent.Width,Parent.Height),Parent.BackColor);else g.Clear(Parent.BackColor);
+            if(widget!=null)MeterSurface(g,new Rectangle(-Left,-Top,Parent.Width,Parent.Height),Parent.BackColor);else g.Clear(Parent is UtilityDialog && Top>=60 && Bottom<=Parent.Height-72?C(0x1e2330):Parent.BackColor);
             bool hot=ClientRectangle.Contains(PointToClient(Cursor.Position));
             bool header=Parent is FloatPanel && Top<10;
-            if(widget==null || hot)Fill(g,new Rectangle(1,1,Width-2,Height-2),Math.Max(6,(Height-2)/2),hot?ControlPaint.Light(BackColor,.18f):BackColor);
+            if(widget==null || hot)Fill(g,new Rectangle(1,1,Width-2,Height-2),Parent is UtilityDialog?11:Math.Max(6,(Height-2)/2),hot?ControlPaint.Light(BackColor,.18f):BackColor);
             if(widget!=null){
                 int d=Math.Max(4,Height/4);
                 if(Text=="▴" || Text=="▾"){
@@ -406,6 +436,74 @@ partial class Island {
             Txt(g,Text,ClientRectangle,header?14:Height<27?11:13,Enabled?(widget!=null && !header?Color.White:ForeColor):Color.Gray,true,1,Text=="\uE72E" || Text=="\uE785"?"Segoe MDL2 Assets":"Segoe UI");
         }
     }
+    sealed class UtilityDialog:Form {
+        readonly string heading;
+        readonly int body;
+        public Action<Graphics> content;
+        Point anchor;
+        public UtilityDialog(string caption,int height){
+            Text=heading=caption;body=height;
+            FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;
+            ClientSize=new Size(408,height+132);StartPosition=FormStartPosition.CenterParent;
+            TopMost=true;ShowInTaskbar=false;DoubleBuffered=true;BackColor=C(0x12151c);
+            ForeColor=Color.White;Font=new Font("Segoe UI",10f);
+            ShapeIsland(this,38);
+            var close=ActionButton("×",354,14,36,false,DialogResult.Cancel);
+            CancelButton=close;
+            Shown+=delegate{
+                var a=Screen.FromControl(this).WorkingArea;
+                Location=new Point(Math.Max(a.Left,Math.Min(Left,a.Right-Width)),Math.Max(a.Top,Math.Min(Top,a.Bottom-Height)));
+            };
+        }
+        public ToolButton ActionButton(string name,int x,int y,int w,bool primary,DialogResult result){
+            var b=new ToolButton{Text=name,Bounds=new Rectangle(x,y,w,38),Cursor=Cursors.Hand,
+                ForeColor=primary?C(0x12151c):Color.White,BackColor=primary?accents[0]:C(0x2d3545),DialogResult=result};
+            Controls.Add(b);if(primary)AcceptButton=b;return b;
+        }
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);anchor=e.Location;}
+        protected override void OnMouseMove(MouseEventArgs e){
+            base.OnMouseMove(e);
+            if(Capture && e.Button==MouseButtons.Left && anchor.Y<58)Location=new Point(Left+e.X-anchor.X,Top+e.Y-anchor.Y);
+        }
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            Txt(g,heading,new Rectangle(21,10,330,46),21,Color.White,true);
+            Fill(g,new Rectangle(16,60,376,body),17,C(0x1e2330));
+            if(content!=null)content(g);
+            Outline(g,this,38,Color.FromArgb(50,Color.White));
+        }
+    }
+    sealed class Swatch:Button {
+        public bool selected;
+        public Swatch(){DoubleBuffered=true;Cursor=Cursors.Hand;}
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;g.Clear(C(0x1e2330));g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using(var b=new SolidBrush(BackColor))g.FillEllipse(b,5,5,28,28);
+            using(var p=new Pen(Color.FromArgb(70,Color.White)))g.DrawEllipse(p,5,5,28,28);
+            if(selected || Focused || ClientRectangle.Contains(PointToClient(Cursor.Position)))
+                using(var p=new Pen(selected?Color.White:Color.Gray,2))g.DrawEllipse(p,2,2,34,34);
+            if(selected)Txt(g,"✓",ClientRectangle,15,ForeColor,true,1);
+        }
+    }
+    sealed class OpacityRail:Control {
+        int value;
+        public int Value{get{return value;}set{this.value=Math.Max(35,Math.Min(100,value));Invalidate();if(Parent!=null)Parent.Invalidate();}}
+        public OpacityRail(){DoubleBuffered=true;Cursor=Cursors.Hand;TabStop=true;AccessibleName="Непрозрачность";}
+        protected override bool IsInputKey(Keys k){return k==Keys.Left || k==Keys.Right || base.IsInputKey(k);}
+        protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Left)Value--;if(e.KeyCode==Keys.Right)Value++;base.OnKeyDown(e);}
+        void Pick(int x){Value=35+(int)Math.Round((x-9)*65.0/(Width-18));}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(e.Button==MouseButtons.Left){Focus();Capture=true;Pick(e.X);}}
+        protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);if(Capture && e.Button==MouseButtons.Left)Pick(e.X);}
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;g.Clear(C(0x1e2330));g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int x=9+(Width-18)*(Value-35)/65;
+            Fill(g,new Rectangle(9,11,Width-18,6),3,C(0x404c60));
+            Fill(g,new Rectangle(9,11,x-9,6),3,accents[0]);
+            g.FillEllipse(Brushes.White,x-7,7,14,14);
+        }
+    }
+
     class FloatPanel:Form {
         protected Color ink=Color.White,mintInk=C(0x64e2c5),field=C(0x164449);
         protected readonly Timer pulse=new Timer();
@@ -449,26 +547,42 @@ partial class Island {
         }
         int theme,accent,opacity;
         public void Customize(Form owner){
-            using(var dialog=new Form{Text="Виджет · "+Text,ClientSize=new Size(358,260),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedToolWindow,TopMost=true,Font=Font,BackColor=BackColor,ForeColor=ink}){
+            string caption=this is TimePanel?"Время":this is NotesPanel?"Заметки и задачи":"Раскладка и нажатия";
+            using(var dialog=new UtilityDialog("Оформление виджета",302)){
                 int t=theme,a=accent;
-                var buttons=new System.Collections.Generic.List<Button>();
-                Action mark=delegate{for(int j=0;j<buttons.Count;j++)buttons[j].Text=j==t || j==surfaces.Length+a?"✓":"";};
+                var slider=new OpacityRail{Bounds=new Rectangle(34,315,340,28),Value=opacity};
+                var buttons=new System.Collections.Generic.List<Swatch>();
+                Action mark=delegate{
+                    for(int j=0;j<buttons.Count;j++){buttons[j].selected=j==t || j==surfaces.Length+a;buttons[j].Invalidate();}
+                    dialog.Invalidate();
+                };
                 for(int row=0;row<2;row++){
                     var palette=row==0?surfaces:accents;
-                    dialog.Controls.Add(new Label{Text=row==0?"Цвет фона":"Цвет акцента",Bounds=new Rectangle(16,8+row*64,300,22)});
                     for(int i=0;i<palette.Length;i++){
                         int n=i;bool bg=row==0;
-                        var b=new Button{Bounds=new Rectangle(17+i*40,32+row*64,32,28),BackColor=palette[i],ForeColor=bg?Color.White:Color.Black,FlatStyle=FlatStyle.Flat};
-                        b.FlatAppearance.BorderColor=Color.Gray;b.Click+=delegate{if(bg)t=n;else a=n;mark();};
+                        var b=new Swatch{Bounds=new Rectangle(33+i*43,168+row*73,38,38),BackColor=palette[i],ForeColor=bg?Color.White:Color.Black};
+                        b.Click+=delegate{if(bg)t=n;else a=n;mark();};
                         buttons.Add(b);dialog.Controls.Add(b);
                     }
                 }
                 mark();
-                var label=new Label{Bounds=new Rectangle(16,139,320,24)};
-                var slider=new TrackBar{Bounds=new Rectangle(10,162,337,38),Minimum=35,Maximum=100,Value=opacity,TickStyle=TickStyle.None};
-                slider.ValueChanged+=delegate{label.Text="Непрозрачность   "+slider.Value+" %";};label.Text="Непрозрачность   "+opacity+" %";
-                var save=new ToolButton{Text="Применить",BackColor=field,ForeColor=mintInk,Bounds=new Rectangle(16,207,326,38),DialogResult=DialogResult.OK};
-                dialog.Controls.AddRange(new Control[]{label,slider,save});
+                dialog.content=delegate(Graphics g){
+                    var r=new Rectangle(34,77,340,48);
+                    Fill(g,r,17,C(0x586579));
+                    Fill(g,r,17,Color.FromArgb(slider.Value*255/100,surfaces[t]));
+                    using(var path=Round(r,34))using(var p=new Pen(Color.FromArgb(55,Color.White),2))g.DrawPath(p,path);
+                    MeterChevron(g,45,101,5,2,false);
+                    using(var dot=new SolidBrush(accents[a]))g.FillEllipse(dot,63,98,6,6);
+                    Txt(g,caption,new Rectangle(78,77,250,48),15,Color.White,true);
+                    Txt(g,"\uE72E",new Rectangle(332,77,34,48),14,accents[a],false,1,"Segoe MDL2 Assets");
+                    Txt(g,"Цвет фона",new Rectangle(36,136,250,28),14,Color.White,true);
+                    Txt(g,"Цвет акцента",new Rectangle(36,211,250,28),14,Color.White,true);
+                    Txt(g,"Непрозрачность",new Rectangle(36,287,250,26),14,Color.White,true);
+                    Txt(g,slider.Value+" %",new Rectangle(285,287,84,26),14,accents[0],true,2);
+                };
+                dialog.Controls.Add(slider);
+                dialog.ActionButton("Отмена",16,378,139,false,DialogResult.Cancel);
+                dialog.ActionButton("Применить",165,378,227,true,DialogResult.OK);
                 if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
                 theme=t;accent=a;opacity=slider.Value;
                 StoreTool(Text+"Theme",theme);StoreTool(Text+"Accent",accent);StoreTool(Text+"Opacity",opacity);
@@ -812,29 +926,36 @@ partial class Island {
         int ticks,mask=ToolInt("KeyMask",131071);
         readonly int[] order={0,1,2,3,4,5,6,7,13,14,15,16,8,9,10,11,12};
         void ConfigureKeys(){
-            using(var dialog=new Form{Text="Отображаемые клавиши",FormBorderStyle=FormBorderStyle.FixedToolWindow,StartPosition=FormStartPosition.CenterParent,TopMost=true,ClientSize=new Size(356,263),Font=Font,BackColor=BackColor,ForeColor=ink}){
-                int draft=mask,slot=0;
+            using(var dialog=new UtilityDialog("Отображаемые клавиши",260)){
+                int draft=mask;
                 var buttons=new Button[keys.Length];
                 Action refresh=delegate{
                     foreach(int i in order){
                         bool shown=(draft&(1<<i))!=0;
-                        buttons[i].BackColor=shown?mintInk:field;
-                        buttons[i].ForeColor=shown?BackColor:ink;
+                        buttons[i].BackColor=shown?C(0x224541):C(0x2d3545);
+                        buttons[i].ForeColor=shown?accents[0]:C(0xa6b1c6);
                     }
                 };
+                dialog.content=delegate(Graphics g){
+                    Txt(g,"Выберите клавиши для виджета",new Rectangle(32,69,340,32),14,Color.White,true);
+                    Txt(g,"Мышь",new Rectangle(307,115,70,26),13,C(0xa6b1c6),true,1);
+                };
+                for(int j=0;j<rows.Length;j++){
+                    int x=30+(j==0?26:j==1?39:0);
+                    foreach(int i in rows[j]){
+                        int w=i==8?60:i==10?68:i==9?198:46;
+                        buttons[i]=dialog.ActionButton(names[i],x,111+j*49,w,false,DialogResult.None);
+                        x+=w+6;
+                    }
+                }
                 foreach(int i in order){
-                    int w=slot<12?82:66;
-                    var b=new ToolButton{Text=names[i],Bounds=new Rectangle(14+(slot<12?slot%4:slot-12)*w,14+(slot<12?slot/4:3)*43,w-5,38)};
-                    buttons[i]=b;dialog.Controls.Add(b);
-                    b.Click+=delegate{draft^=1<<i;refresh();};slot++;
+                    if(i==11 || i==12)buttons[i]=dialog.ActionButton(names[i],310,160+(i-11)*49,64,false,DialogResult.None);
+                    buttons[i].Click+=delegate{draft^=1<<i;refresh();};
                 }
                 refresh();
-                var all=new ToolButton{Text="Все",Bounds=new Rectangle(14,206,64,39),BackColor=field};
-                all.Click+=delegate{draft=(1<<keys.Length)-1;refresh();};
-                var clear=new ToolButton{Text="Очистить",Bounds=new Rectangle(83,206,98,39),BackColor=field};
-                clear.Click+=delegate{draft=0;refresh();};
-                var apply=new ToolButton{Text="Сохранить",Bounds=new Rectangle(186,206,151,39),BackColor=field,ForeColor=mintInk,DialogResult=DialogResult.OK};
-                dialog.Controls.AddRange(new Control[]{all,clear,apply});dialog.AcceptButton=apply;
+                dialog.ActionButton("Все",16,336,68,false,DialogResult.None).Click+=delegate{draft=(1<<keys.Length)-1;refresh();};
+                dialog.ActionButton("Очистить",92,336,110,false,DialogResult.None).Click+=delegate{draft=0;refresh();};
+                dialog.ActionButton("Сохранить",210,336,182,true,DialogResult.OK);
                 configuring=true;
                 try{
                     if(dialog.ShowDialog(this)!=DialogResult.OK)return;

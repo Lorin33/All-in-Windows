@@ -91,7 +91,7 @@ partial class Island {
     static void StyleLinks(bool restore,int color,int scale,Dictionary<string,string> paths){
         object shell=null;
         try{
-            var files=Directory.GetFiles(UserDesktop,"*.lnk");
+            var files=new List<string>(DesktopEntries(true)).ToArray();
             if(files.Length==0)return;
             shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
             using(var saved=Registry.CurrentUser.CreateSubKey(prefs+@"\FolderLinks")){
@@ -99,7 +99,8 @@ partial class Island {
                     object link=null;
                     try{
                         if((File.GetAttributes(file)&(FileAttributes.ReparsePoint|FileAttributes.Hidden|FileAttributes.ReadOnly))!=0)continue;
-                        string id=Path.GetFileName(file);
+                        string label=Path.GetFileName(file);
+                        string id=String.Equals(Path.GetDirectoryName(file),UserDesktop,StringComparison.OrdinalIgnoreCase)?label:@"Public:"+label;
                         string old=saved.GetValue(id) as string;
                         if(restore && old==null)continue;
                         link=LinkCall(shell,"CreateShortcut",System.Reflection.BindingFlags.InvokeMethod,file);
@@ -109,10 +110,16 @@ partial class Island {
                             if(!ours){saved.DeleteValue(id,false);continue;}
                         }else{
                             string path=Environment.ExpandEnvironmentVariables(ReadLink(link,"TargetPath"));
-                            if(path.Length<3 || path[1]!=':' || !Directory.Exists(path) || ReadLink(link,"Arguments").Length!=0)continue;
-                            if(paths!=null){paths[id]=path;paths[Path.GetFileNameWithoutExtension(id)]=path;continue;}
+                            if(String.Equals(Path.GetFileName(path),"explorer.exe",StringComparison.OrdinalIgnoreCase))
+                                {
+                                string args=ReadLink(link,"Arguments").Trim();
+                                if(args.StartsWith("/e,",StringComparison.OrdinalIgnoreCase))args=args.Substring(3).Trim();
+                                path=Environment.ExpandEnvironmentVariables(args.Trim('"'));
+                            }
+                            if(path.Length<3 || path[1]!=':' || !Directory.Exists(path))continue;
+                            if(paths!=null){paths[label]=path;paths[Path.GetFileNameWithoutExtension(label)]=path;continue;}
                             if(!ours)saved.SetValue(id,icon);
-                            int kind=MediaKind(Path.GetFileNameWithoutExtension(id));
+                            int kind=MediaKind(Path.GetFileNameWithoutExtension(label));
                             old=FolderIcon(color,scale,kind==0?MediaKind(path):kind)+",0";
                             if(icon.Replace(", ",",")==old)continue;
                         }
