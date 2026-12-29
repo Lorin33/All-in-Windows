@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
@@ -10,32 +11,14 @@ using Timer=System.Windows.Forms.Timer;
 partial class Island {
     ToolsHub toolsHub;
     sealed partial class Home {
-        int editingKey=-1;
-        string keyNote="";
-        void EndBind(){
-            if(editingKey<0)return;
-            editingKey=-1;var hub=app.toolsHub;hub.Enable(hub.enabled);Invalidate();
-        }
-        bool BindKey(Keys key){
-            if(editingKey<0)return false;
-            Keys code=key&Keys.KeyCode;
-            if(code==Keys.Escape){EndBind();return true;}
-            if(code==Keys.ControlKey || code==Keys.ShiftKey || code==Keys.Menu)return true;
-            if(code==Keys.Back)key=Keys.Control|Keys.Shift|(Keys)((int)Keys.F6+editingKey);
-            else if(code==Keys.Delete)key=Keys.None;
-            else if((key&Keys.Modifiers)==0 && (code<Keys.F1 || code>Keys.F24)){
-                keyNote="Добавьте Ctrl, Alt или Shift";Invalidate();return true;
-            }
+        void EditBinding(int n){
             var hub=app.toolsHub;
-            if(key!=Keys.None && Array.Exists(hub.binds,x=>x==key) && key!=hub.binds[editingKey]){
-                keyNote="Уже назначено";Invalidate();return true;
-            }
-            if(key!=Keys.None && !hub.ProbeKey(editingKey,key)){
-                keyNote="Занято в Windows";Invalidate();return true;
-            }
-            hub.binds[editingKey]=key;
-            StoreTool("Bind"+editingKey,(int)key);
-            EndBind();return true;
+            hub.Suspend();
+            try{
+                using(var editor=new BindingEditor(n,hub.binds[n],hub.binds)){
+                    if(editor.ShowDialog(this)==DialogResult.OK)hub.SetBinding(n,editor.Draft);
+                }
+            }finally{hub.Enable(hub.enabled);Invalidate();}
         }
         void ToolsPage(Graphics g){
             var hub=app.toolsHub;
@@ -49,21 +32,205 @@ partial class Island {
                 Button(g,627,y+7,143,i==3?"Выделить":on?"Скрыть":"Показать",delegate{hub.Run(n);},!on);
             }
             Section(g,355,246);
-            Toggle(g,248,363,530,editingKey<0?"Горячие клавиши · нажмите сочетание для смены":"Esc — отмена     Del — убрать     Backspace — сброс",hub.enabled,delegate{
+            Toggle(g,248,363,530,"Горячие клавиши · нажмите сочетание для смены",hub.enabled,delegate{
                 hub.Enable(!hub.enabled);SetOption("ToolsKeys",hub.enabled);
             });
             for(int i=0;i<5;i++){
                 int n=i;
-                bool busy=hub.enabled && hub.binds[i]!=Keys.None && !hub.bound[i];
-                bool edit=i==editingKey;
+                bool passive=hub.enabled && hub.bound[i] && !hub.native[i];
                 Txt(g,ToolsHub.labels[i],new Rectangle(255,412+i*35,290,31),14,white);
                 var r=new Rectangle(550,412+i*35,218,30);
-                Fill(g,r,9,edit?C(0x23534d):r.Contains(pointer)?C(0x394659):C(0x293142));
-                string name=hub.binds[i]==Keys.None?"Не назначено":new KeysConverter().ConvertToString(hub.binds[i]);
-                Txt(g,edit?keyNote:((busy && editingKey<0?"Занято · ":"")+name),r,13,edit?mint:busy && editingKey<0?C(0xffbf7c):white,true,1);
-                Hit(r,delegate{editingKey=n;keyNote="Нажмите клавиши…";hub.Suspend();});
+                Fill(g,r,9,r.Contains(pointer)?C(0x394659):C(0x293142));
+                string name=hub.binds[i].Name;
+                Txt(g,(passive?"• ":"")+name,r,13,passive?C(0xffbf7c):white,true,1);
+                Hit(r,delegate{EditBinding(n);});
             }
         }
+    }
+
+    // A chord is an unordered set of virtual keyboard keys, not a sequence.
+    // Generic modifiers intentionally accept either left or right physical key.
+    sealed class HotkeyChord {
+        public readonly Keys[] keys;
+        public static readonly Keys[] modifiers={Keys.ControlKey,Keys.ShiftKey,Keys.Menu,Keys.LWin};
+        public static readonly Keys[] available=AvailableKeys();
+        public HotkeyChord(IEnumerable<Keys> source){
+            var set=new HashSet<Keys>();
+            foreach(Keys key in source){var code=Normalize(key);if(Valid(code))set.Add(code);}
+            var ordered=new List<Keys>();
+            foreach(var mod in modifiers)if(set.Remove(mod))ordered.Add(mod);
+            var rest=new List<Keys>(set);rest.Sort();ordered.AddRange(rest);keys=ordered.ToArray();
+        }
+        public static Keys Normalize(Keys key){
+            switch(key&Keys.KeyCode){
+                case Keys.LControlKey:case Keys.RControlKey:return Keys.ControlKey;
+                case Keys.LShiftKey:case Keys.RShiftKey:return Keys.ShiftKey;
+                case Keys.LMenu:case Keys.RMenu:return Keys.Menu;
+                case Keys.RWin:return Keys.LWin;
+                default:return key&Keys.KeyCode;
+            }
+        }
+        static bool Valid(Keys key){
+            return key==Keys.Cancel || ((int)key>=8 && (int)key<=254 && key!=Keys.Packet && key!=Keys.ProcessKey && Enum.IsDefined(typeof(Keys),key));
+        }
+        static Keys[] AvailableKeys(){
+            var codes=new List<Keys>();
+            foreach(Keys value in Enum.GetValues(typeof(Keys)))if(value==Normalize(value) && Valid(value) && !codes.Contains(value))codes.Add(value);
+            return new HotkeyChord(codes).keys;
+        }
+        public static HotkeyChord FromLegacy(Keys key){
+            var list=new List<Keys>();
+            if((key&Keys.Control)!=0)list.Add(Keys.ControlKey);
+            if((key&Keys.Shift)!=0)list.Add(Keys.ShiftKey);
+            if((key&Keys.Alt)!=0)list.Add(Keys.Menu);
+            if((key&Keys.KeyCode)!=Keys.None)list.Add(key&Keys.KeyCode);
+            return new HotkeyChord(list);
+        }
+        public static HotkeyChord Default(int i){return FromLegacy(Keys.Control|Keys.Shift|(Keys)((int)Keys.F6+i));}
+        public static HotkeyChord Parse(string value){
+            var list=new List<Keys>();
+            if(value!="")foreach(string part in value.Split(',')){
+                int code;
+                if(!Int32.TryParse(part,out code) || code!=(int)Normalize((Keys)code) || !Valid((Keys)code))return null;
+                list.Add((Keys)code);
+            }
+            return new HotkeyChord(list);
+        }
+        public string Serialized{
+            get{var parts=new string[keys.Length];for(int i=0;i<keys.Length;i++)parts[i]=((int)keys[i]).ToString();return String.Join(",",parts);}
+        }
+        public static string KeyName(Keys key){
+            switch(key){
+                case Keys.ControlKey:return "Ctrl";
+                case Keys.ShiftKey:return "Shift";
+                case Keys.Menu:return "Alt";
+                case Keys.LWin:return "Win";
+                case Keys.Back:return "Backspace";
+                case Keys.Escape:return "Esc";
+                case Keys.Space:return "Space";
+                case Keys.Return:return "Enter";
+                default:if(key>=Keys.D0 && key<=Keys.D9)return ((int)key-(int)Keys.D0).ToString();
+                    return new KeysConverter().ConvertToString(key);
+            }
+        }
+        public string Name{
+            get{if(keys.Length==0)return "Не назначено";var names=new string[keys.Length];for(int i=0;i<keys.Length;i++)names[i]=KeyName(keys[i]);return String.Join(" + ",names);}
+        }
+        public bool IsHeld(HashSet<Keys> down){
+            if(keys.Length==0)return false;foreach(var key in keys)if(!down.Contains(key))return false;return true;
+        }
+        public bool IsMatch(HashSet<Keys> down){
+            if(!IsHeld(down))return false;
+            foreach(var mod in modifiers)if(down.Contains(mod)!=(Array.IndexOf(keys,mod)>=0))return false;
+            return true;
+        }
+        public bool SubsetOf(HotkeyChord other){
+            foreach(var key in keys)if(Array.IndexOf(other.keys,key)<0)return false;return true;
+        }
+        public bool NativeKey(out uint mods,out uint code){
+            mods=0x4000;code=0;
+            foreach(var key in keys){
+                if(key==Keys.ControlKey)mods|=2;
+                else if(key==Keys.ShiftKey)mods|=4;
+                else if(key==Keys.Menu)mods|=1;
+                else if(key==Keys.LWin)mods|=8;
+                else{if(code!=0)return false;code=(uint)key;}
+            }
+            // Never reserve ordinary standalone keys globally: they must still type normally.
+            return code!=0 && (mods!=0x4000 || (code>=(uint)Keys.F1 && code<=(uint)Keys.F24));
+        }
+        public static HashSet<Keys> ReadDown(IEnumerable<Keys> codes){
+            var down=new HashSet<Keys>();
+            foreach(var key in codes)if(GetAsyncKeyState((int)key)<0 || (key==Keys.LWin && GetAsyncKeyState((int)Keys.RWin)<0))down.Add(key);
+            return down;
+        }
+    }
+
+    // Match passive chords on release, so a shorter chord is not fired before
+    // the user has a chance to complete a longer one. No key history is retained.
+    sealed class ChordTracker {
+        int pending=-1;
+        readonly HashSet<Keys> blocked=new HashSet<Keys>();
+        public void Reset(HashSet<Keys> down){pending=-1;blocked.Clear();blocked.UnionWith(down);}
+        public int Sample(HotkeyChord[] binds,bool[] active,HashSet<Keys> down){
+            blocked.IntersectWith(down);
+            if(pending>=0 && (!active[pending] || !binds[pending].IsHeld(down))){
+                int result=active[pending]?pending:-1;pending=-1;blocked.UnionWith(down);return result;
+            }
+            int best=pending;
+            for(int i=0;i<binds.Length;i++){
+                if(!active[i] || !binds[i].IsMatch(down))continue;
+                bool fresh=false;
+                foreach(var key in binds[i].keys)if(!blocked.Contains(key)){fresh=true;break;}
+                if(fresh && (best<0 || binds[i].keys.Length>binds[best].keys.Length))best=i;
+            }
+            pending=best;return -1;
+        }
+    }
+
+    sealed class BindingEditor:Form {
+        readonly int index;
+        readonly HotkeyChord[] existing;
+        readonly Label preview,note;
+        readonly ComboBox picker;
+        readonly Timer poll=new Timer{Interval=15};
+        readonly HashSet<Keys> draftKeys=new HashSet<Keys>();
+        bool recording,armed;
+        public HotkeyChord Draft{get;private set;}
+        public BindingEditor(int n,HotkeyChord initial,HotkeyChord[] binds){
+            index=n;existing=binds;Draft=initial;
+            Text=ToolsHub.labels[n];StartPosition=FormStartPosition.CenterParent;FormBorderStyle=FormBorderStyle.FixedDialog;
+            MaximizeBox=MinimizeBox=false;ShowInTaskbar=false;KeyPreview=true;ClientSize=new Size(500,270);
+            BackColor=C(0x202936);ForeColor=Color.White;Font=new Font("Segoe UI",10);
+            preview=new Label{Bounds=new Rectangle(14,12,472,50),TextAlign=ContentAlignment.MiddleCenter,BackColor=C(0x293142),ForeColor=C(0x64e2c5),AutoEllipsis=true};
+            note=new Label{Bounds=new Rectangle(14,68,472,44),ForeColor=Color.White};
+            picker=new ComboBox{Bounds=new Rectangle(14,158,270,28),DropDownStyle=ComboBoxStyle.DropDownList};
+            foreach(var key in HotkeyChord.available)picker.Items.Add(HotkeyChord.KeyName(key));
+            picker.SelectedIndex=0;
+            Controls.AddRange(new Control[]{preview,note,picker});
+            AddButton("Записать сочетание",14,116,218,StartRecording);
+            AddButton("Очистить",240,116,118,delegate{SetDraft(new HotkeyChord(new Keys[0]));});
+            AddButton("По умолчанию",366,116,120,delegate{SetDraft(HotkeyChord.Default(index));});
+            AddButton("Добавить / убрать",292,154,194,delegate{
+                var list=new List<Keys>(Draft.keys);var key=HotkeyChord.available[picker.SelectedIndex];
+                if(!list.Remove(key))list.Add(key);SetDraft(new HotkeyChord(list));
+            });
+            AddButton("Отмена",246,218,114,delegate{DialogResult=DialogResult.Cancel;});
+            AddButton("Сохранить",368,218,118,delegate{
+                StopRecording();
+                if(Draft.keys.Length>0)for(int i=0;i<existing.Length;i++)if(i!=index && existing[i].Serialized==Draft.Serialized){
+                    note.Text="Это сочетание уже назначено другому действию.";return;
+                }
+                DialogResult=DialogResult.OK;
+            });
+            poll.Tick+=delegate{RecordSample();};
+            Deactivate+=delegate{if(recording)SetDraft(Draft);};
+            SetDraft(initial);
+        }
+        void AddButton(string text,int x,int y,int w,Action action){
+            var b=new Button{Text=text,Bounds=new Rectangle(x,y,w,34),FlatStyle=FlatStyle.Flat,BackColor=C(0x293142),ForeColor=Color.White};
+            b.FlatAppearance.BorderColor=C(0x485867);b.Click+=delegate{action();};Controls.Add(b);
+        }
+        public void SetDraft(HotkeyChord chord){
+            StopRecording();Draft=chord;preview.Text=Draft.Name;
+            note.Text="Нажмите «Записать сочетание» или добавляйте клавиши из списка. Одиночные клавиши тоже допустимы.";
+        }
+        void StartRecording(){
+            recording=true;armed=HotkeyChord.ReadDown(HotkeyChord.available).Count==0;draftKeys.Clear();note.Text="Удержите все нужные клавиши одновременно, затем отпустите. Для отмены — кнопка «Отмена».";
+            preview.Text="Нажмите клавиши…";poll.Start();
+        }
+        void StopRecording(){recording=false;poll.Stop();preview.Text=Draft.Name;}
+        void RecordSample(){
+            var down=HotkeyChord.ReadDown(HotkeyChord.available);
+            if(!armed){armed=down.Count==0;return;}
+            if(down.Count==0){if(draftKeys.Count>0)SetDraft(new HotkeyChord(draftKeys));return;}
+            if(down.Count>draftKeys.Count){
+                draftKeys.Clear();draftKeys.UnionWith(down);preview.Text=new HotkeyChord(draftKeys).Name;
+            }
+        }
+        protected override bool ProcessCmdKey(ref Message msg,Keys key){return recording || base.ProcessCmdKey(ref msg,key);}
+        protected override bool ProcessDialogKey(Keys key){return recording || base.ProcessDialogKey(key);}
+        protected override void Dispose(bool disposing){if(disposing)poll.Dispose();base.Dispose(disposing);}
     }
 
     sealed class ToolsHub:NativeWindow,IDisposable {
@@ -71,7 +238,12 @@ partial class Island {
         public static readonly string[] hints={"Переключайте режимы на виджете","Список, чек-лист и бартер с закреплением","Язык, Caps / Num и счётчики игровых клавиш","Папка из настроек и копия в буфере"};
         public readonly FloatPanel[] windows={new TimePanel(),new NotesPanel(),new KeysPanel()};
         public bool enabled;
-        public readonly bool[] bound=new bool[5];
+        public readonly bool[] bound=new bool[5],native=new bool[5];
+        readonly bool[] passive=new bool[5];
+        public readonly HotkeyChord[] binds=new HotkeyChord[5];
+        readonly Timer keyTimer=new Timer{Interval=15};
+        readonly ChordTracker tracker=new ChordTracker();
+        readonly HashSet<Keys> watched=new HashSet<Keys>();
         public string shots;
         Island host;
         bool capturing;
@@ -79,56 +251,70 @@ partial class Island {
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
         public void Init(Island app){
             host=app;
-            using(var k=Registry.CurrentUser.OpenSubKey(prefs))shots=k==null?null:k.GetValue("ScreenFolder") as string;
+            using(var k=Registry.CurrentUser.OpenSubKey(prefs)){
+                shots=k==null?null:k.GetValue("ScreenFolder") as string;
+                for(int i=0;i<binds.Length;i++){
+                    string v=k==null?null:k.GetValue("BindChord"+i) as string;
+                    binds[i]=(v==null?null:HotkeyChord.Parse(v))??HotkeyChord.FromLegacy((Keys)ToolInt("Bind"+i,(int)(Keys.Control|Keys.Shift|(Keys)((int)Keys.F6+i))));
+                }
+            }
             if(String.IsNullOrWhiteSpace(shots))shots=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),"All in Windows");
-            for(int i=0;i<5;i++)binds[i]=(Keys)ToolInt("Bind"+i,(int)(Keys.Control|Keys.Shift|(Keys)((int)Keys.F6+i)));
 #if !WINTOOL_TEST
             for(int i=0;i<windows.Length;i++)if(ToolInt("WidgetShow"+i,0)==1){windows[i].Place(i);windows[i].Show();}
 #endif
             CreateHandle(new CreateParams{Parent=new IntPtr(-3)});
             foreach(var w in windows)w.VisibleChanged+=delegate{if(host.panel!=null && !host.panel.IsDisposed)host.panel.Invalidate();};
+            keyTimer.Tick+=delegate{
+                int n=tracker.Sample(binds,passive,HotkeyChord.ReadDown(watched));
+                if(n>=0 && enabled && bound[n])Run(n);
+            };
             Enable(app.Read("ToolsKeys",0,0,1)!=0);
         }
-        public readonly Keys[] binds=new Keys[5];
-        public bool TryKey(int i,Keys key){
+        public void SetBinding(int i,HotkeyChord chord){
+            StoreTool("BindChord"+i,chord.Serialized);binds[i]=chord;
+        }
+        bool Overlaps(int i){
+            for(int j=0;j<binds.Length;j++)if(i!=j && binds[j].keys.Length>0 &&
+                (binds[i].SubsetOf(binds[j]) || binds[j].SubsetOf(binds[i])))return true;
+            return false;
+        }
+        bool TryNative(int i){
+            uint mods,code;if(!binds[i].NativeKey(out mods,out code))return false;
 #if WINTOOL_TEST
-            return held.Add(i);
+            return true;
 #else
-            uint mods=0x4000;
-            if((key&Keys.Control)!=0)mods|=2;
-            if((key&Keys.Shift)!=0)mods|=4;
-            if((key&Keys.Alt)!=0)mods|=1;
-            return RegisterHotKey(Handle,i+1,mods,(uint)(key&Keys.KeyCode));
+            return RegisterHotKey(Handle,i+1,mods,code);
 #endif
         }
-        public bool ProbeKey(int i,Keys key){
-            if(!TryKey(i,key))return false;
-            ReleaseKey(i);return true;
-        }
-        void ReleaseKey(int i){
-#if WINTOOL_TEST
-            held.Remove(i);
-#else
-            UnregisterHotKey(Handle,i+1);
-#endif
-        }
-#if WINTOOL_TEST
-        readonly System.Collections.Generic.HashSet<int> held=new System.Collections.Generic.HashSet<int>();
-#endif
         public void Suspend(){
-            for(int i=0;i<5;i++){
-                if(bound[i])ReleaseKey(i);
-                bound[i]=false;
+            keyTimer.Stop();
+            for(int i=0;i<binds.Length;i++){
+#if !WINTOOL_TEST
+                if(native[i])UnregisterHotKey(Handle,i+1);
+#endif
+                bound[i]=native[i]=passive[i]=false;
             }
+            watched.Clear();
         }
         public void Enable(bool value){
-            Suspend();enabled=value;
-            if(value)for(int i=0;i<5;i++)if(binds[i]!=Keys.None)bound[i]=TryKey(i,binds[i]);
+            Suspend();enabled=value;if(!value)return;
+            for(int i=0;i<binds.Length;i++){
+                if(binds[i].keys.Length==0)continue;
+                native[i]=!Overlaps(i) && TryNative(i);
+                passive[i]=!native[i];bound[i]=true;
+                if(passive[i])watched.UnionWith(binds[i].keys);
+            }
+            if(watched.Count>0){
+                watched.UnionWith(HotkeyChord.modifiers);
+#if !WINTOOL_TEST
+                tracker.Reset(HotkeyChord.ReadDown(watched));keyTimer.Start();
+#endif
+            }
         }
         protected override void WndProc(ref Message m){
             if(m.Msg==0x312){
                 int n=m.WParam.ToInt32()-1;
-                if(n>=0 && n<5 && bound[n])Run(n);
+                if(n>=0 && n<5 && native[n])Run(n);
                 return;
             }
             base.WndProc(ref m);
@@ -169,7 +355,7 @@ partial class Island {
             delay.Start();
 #endif
         }
-        public void Dispose(){Enable(false);DestroyHandle();foreach(var w in windows)w.Dispose();}
+        public void Dispose(){Enable(false);keyTimer.Dispose();DestroyHandle();foreach(var w in windows)w.Dispose();}
     }
 
     static int ToolInt(string key,int fallback){

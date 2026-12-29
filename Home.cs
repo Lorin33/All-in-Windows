@@ -77,7 +77,6 @@ partial class Island {
         protected override void Dispose(bool disposing){if(disposing){if(catalog!=null)catalog.Dispose();motion.Dispose();refresh.Dispose();frames.Dispose();DisposeMode();foreach(var frame in banner)if(frame!=null)frame.Dispose();if(previous!=null)previous.Dispose();}base.Dispose(disposing);}
 
         public void SelectTab(int index){
-            EndBind();
             if(inGame || modeTimer.Enabled)FinishMode(false);
             if(index==tab){if(index==1)gamePage=false;SeeTab();Invalidate();return;}
             popup=null;
@@ -92,7 +91,7 @@ partial class Island {
         Action Find(Point p){for(int i=hits.Count-1;i>=0;i--)if(hits[i].Key.Contains(p))return hits[i].Value;return null;}
         protected override void OnMouseDown(MouseEventArgs e){
             base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
-            pointer=Logical(e.Location);EndBind();
+            pointer=Logical(e.Location);
             int edge=Edge(e.Location);if(edge!=0){Capture=false;SendMessageW(Handle,0x112,new IntPtr(0xf000+edge),IntPtr.Zero);return;}
             if(popup!=null){Choose(HoverOption(pointer));return;}
             if(brand.Contains(pointer)){ToggleMode();return;}
@@ -195,7 +194,7 @@ partial class Island {
                 else if(HideAd)frames.Stop();
                 else if(paintedFrame!=BannerIndex)Invalidate(Rectangle.Ceiling(new RectangleF(14*Zoom,(427+navExtra)*Zoom,176*Zoom,99*Zoom)));
             };
-            Deactivate+=delegate{EndBind();popup=null;Invalidate();};
+            Deactivate+=delegate{popup=null;Invalidate();};
         }
         void LoadBanner(){
             using(var src=typeof(Home).Assembly.GetManifestResourceStream("WinTool.Banner"))
@@ -226,7 +225,6 @@ partial class Island {
             Invalidate();
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys key){
-            if(BindKey(key))return true;
             if(key==Keys.F11){Expand(true);return true;}
             if(key==Keys.Escape && full){Expand(false);return true;}
             if(key==(Keys.Control|Keys.Space)){ToggleMode();return true;}
@@ -729,6 +727,11 @@ partial class Island {
             else{int h=row.header?24:37;g.DrawImage(img,new Rectangle(r.X,r.Y+(r.Height-h)/2,img.Width*h/img.Height,h));}
             g.Restore(clip);
         }
+        void DrawServer(Graphics g,HappRow row,Rectangle r,int idx){
+            var name=r;name.Width=Math.Max(0,name.Width-91);
+            DrawName(g,row,name,idx);
+            Txt(g,PingText(row.ping),new Rectangle(r.Right-84,r.Y,80,r.Height),13,PingColor(row.ping),true,2);
+        }
         void VpnPage(Graphics g){
             Section(g,83,122);
             Toggle(g,248,88,530,"Кнопка VPN слева от «Пуска»",app.showVPN,delegate{app.showVPN=!app.showVPN;app.SaveExtras();});
@@ -745,9 +748,9 @@ partial class Island {
             }else Txt(g,app.happReady?"Подписки VPN":"Выберите VPN-клиент",new Rectangle(256,238,330,52),16,white,true);
             Button(g,607,255,159,loading?"Читаем…":"Обновить",delegate{if(!app.happReady)PickFile(true);else Scan(null,false);});
             if(ready && group.locations.Count!=0){
-                SelectBox(g,256,302,510,"Сервер   ·   "+group.locations.Count,new string[group.locations.Count],server,
+                SelectBox(g,256,302,510,"Сервер   ·   "+group.locations.Count+"   ·   пинг по данным Happ",new string[group.locations.Count],server,
                     delegate(int n){if(loading)return;server=n;vpnNote="Нажмите «Подключить», чтобы применить выбор.";},
-                    delegate(Graphics canvas,int n,Rectangle r){DrawName(canvas,group.locations[n],r,n);},46);
+                    delegate(Graphics canvas,int n,Rectangle r){DrawServer(canvas,group.locations[n],r,n);},46);
             }else if(ready)Button(g,256,326,510,"Раскрыть подписку",delegate{Scan(group.heading,false);});
             Txt(g,vpnNote=="" && ready?"Подписок — "+catalog.groups.Count+"     Серверов — "+catalog.Total:vpnNote,new Rectangle(254,384,519,39),14,muted);
             Button(g,256,436,247,"Отключить",delegate{if(app.happReady && !loading)HappCommand(app.happ,"happ://disconnect");});

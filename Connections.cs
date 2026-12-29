@@ -12,6 +12,7 @@ using System.IO;
 using System.Windows.Forms;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 partial class Island {
@@ -20,7 +21,7 @@ partial class Island {
         public List<HappRow> locations=new List<HappRow>();
     }
     sealed class HappRow {
-        public int y,hash;
+        public int y,hash,ping=-1;
         public bool header,selected;
         public double scroll;
         public Bitmap label;
@@ -98,6 +99,9 @@ partial class Island {
                         }
                     }
                 }
+                // Append optional ping values without invalidating older cached catalogs.
+                w.Write(0x50494e47);
+                foreach(var group in c.groups)foreach(var row in group.locations)w.Write(row.ping);
                 w.Flush();
                 using(var k=Registry.CurrentUser.CreateSubKey(prefs))
                     k.SetValue("HappLabels",ProtectedData.Protect(data.ToArray(),null,DataProtectionScope.CurrentUser),RegistryValueKind.Binary);
@@ -123,10 +127,23 @@ partial class Island {
                         if(j==0)group.heading=row;else group.locations.Add(row);
                     }
                 }
+                if(r.BaseStream.Length-r.BaseStream.Position==4L*(1+c.Total) && r.ReadInt32()==0x50494e47)
+                    foreach(var group in c.groups)foreach(var row in group.locations)row.ping=Math.Max(-1,r.ReadInt32());
                 if(c.activeGroup<0 || c.activeGroup>=c.groups.Count || c.activeServer<0 || c.activeServer>=Math.Max(1,c.groups[c.activeGroup].locations.Count))throw new IOException();
                 return c;
             }
         }catch{c.Dispose();return null;}
+    }
+    // Only read latency exposed by Happ's UI, never the subscription URLs or
+    // credentials. A missing or ambiguous measurement stays unknown.
+    static int ReadPingText(string text,bool allowBare){
+        if(String.IsNullOrWhiteSpace(text))return -1;
+        string value=text.Trim();
+        if(allowBare && (value=="<1" || Regex.IsMatch(value,@"^<\s*1\s*(?:ms|мс)$",RegexOptions.IgnoreCase)))return 0;
+        var match=Regex.Match(value,@"(?:^|\s|[:=])(?<ms>[0-9]{1,6})\s*(?:ms|мс)\s*$",RegexOptions.IgnoreCase);
+        if(!match.Success && allowBare)match=Regex.Match(value,@"^\s*(?<ms>[0-9]{1,6})\s*$");
+        if(!match.Success)match=Regex.Match(value,@"(?:^|\s)(?:ping|пинг|latency|задержка)\s*[:=]?\s*(?<ms>[0-9]{1,6})\s*$",RegexOptions.IgnoreCase);
+        int result;return match.Success && Int32.TryParse(match.Groups["ms"].Value,out result)?result:-1;
     }
     sealed class HappView:IDisposable {
         [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h,IntPtr dc,int flags);
@@ -238,13 +255,34 @@ partial class Island {
             return new HappRow{header=header,hash=hash,scroll=scroll,y=y,label=label,
                 selected=!header && stripe.B>stripe.R+35 && stripe.B>stripe.G+35};
         }
+        void ReadVisiblePings(AutomationElementCollection elements,Point origin,List<HappRow> rows){
+            foreach(AutomationElement e in elements)try{
+                var r=e.Current.BoundingRectangle;
+                double left=r.Left-origin.X,top=r.Top-origin.Y,edge=r.Right-origin.X;
+                if(r.IsEmpty || top<start-P(2) || left<x-P(5) || edge>right+P(5))continue;
+                bool server=e.Current.ClassName.StartsWith("ServerItem_");
+                bool trailing=!server && left>=right-P(130) && r.Width<=P(130);
+                if(!server && !trailing)continue;
+                double low=r.Bottom-origin.Y;
+                var row=rows.Find(item=>top>=item.y-P(2) && low<=item.y+P(50));
+                if(row==null)continue;
+                int ms=ReadPingText(e.Current.Name,trailing);
+                if(ms<0)ms=ReadPingText(e.Current.HelpText,false);
+                if(ms<0 && trailing){
+                    object pattern;
+                    if(e.TryGetCurrentPattern(ValuePattern.Pattern,out pattern))ms=ReadPingText(((ValuePattern)pattern).Current.Value,true);
+                }
+                if(ms>=0 && (trailing || row.ping<0))row.ping=ms;
+            }catch(ElementNotAvailableException){}catch(InvalidOperationException){}
+        }
         public List<HappRow> Page(double at){
             Scroll(at);if(!Same())throw Fail();
             PostMessage(h,0x200,zero,new IntPtr((start-5)*65536+x));Thread.Sleep(65);
             var rows=new List<HappRow>();
             Point o=new Point();ClientToScreen(h,ref o);
             var ys=new List<int>();
-            foreach(AutomationElement e in root.FindAll(TreeScope.Descendants,Condition.TrueCondition)){
+            var elements=root.FindAll(TreeScope.Descendants,Condition.TrueCondition);
+            foreach(AutomationElement e in elements){
                 if(!e.Current.ClassName.StartsWith("ServerItem_"))continue;
                 var r=e.Current.BoundingRectangle;
                 int y=(int)r.Y-o.Y;
@@ -262,6 +300,7 @@ partial class Island {
                     for(int i=P(13);i<P(30);i++)if(Math.Abs(img.GetPixel(x+i,y+P(24)).R-bg)>12){ys.Add(y);break;}
                 }
                 foreach(int y in ys)rows.Add(Label(img,y,false,at));
+                ReadVisiblePings(elements,o,rows);
                 // Happ paints its subscription headings outside the accessible server rows.
                 for(int y=start;y+P(50)<bottom;y++){
                     var c=img.GetPixel(x+P(10),y);

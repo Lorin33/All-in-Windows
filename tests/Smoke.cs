@@ -46,6 +46,10 @@ partial class Island {
     }
     static IntPtr pointResult;
     public static void SmokeTest(){
+        Check(PingColor(0)==PingColor(1) && PingColor(300)==C(0x64e2a0) && PingColor(301)==C(0xffd166) &&
+            PingColor(400)==PingColor(600) && PingColor(601)==C(0xff707a) && PingText(-1)=="—","Ping thresholds");
+        Check(ReadPingText("Berlin 300 ms",false)==300 && ReadPingText("Пинг: 600 мс",false)==600 &&
+            ReadPingText("601",true)==601 && ReadPingText("Berlin 123",false)==-1,"Server latency parsing");
         Check(ValidCounter(presentMon),"Embedded PresentMon SHA256");
         string testName="WinToolTestStop"+Guid.NewGuid().ToString("N");
         var owner=new EventWaitHandle(false,EventResetMode.AutoReset,testName);
@@ -465,13 +469,29 @@ partial class Island {
                     });
                     ClickTest(form,588,117);Pump(60);
                     Check(styled && ToolInt("ВремяOpacity",0)==81 && ToolInt("Заметки и задачиOpacity",0)==0,"Independent utility appearance");
-                    ClickTest(form,640,426);Pump(50);
-                    var bind=typeof(Home).GetMethod("BindKey",BindingFlags.NonPublic|BindingFlags.Instance);
-                    bind.Invoke(form,new object[]{Keys.Control|Keys.F3});
-                    Check(ToolInt("Bind0",0)==(int)(Keys.Control|Keys.F3),"Custom hotkey stored");
+                    var combo=new HotkeyChord(new[]{Keys.B,Keys.A,Keys.A});
+                    Check(combo.Serialized=="65,66" && HotkeyChord.Parse(combo.Serialized).Name==combo.Name,"Unordered chord round trip");
+                    Check(HotkeyChord.Parse("999")==null && HotkeyChord.Parse("").keys.Length==0,"Invalid and cleared bindings");
+                    var tracker=new ChordTracker();
+                    var shortcuts=new[]{HotkeyChord.FromLegacy(Keys.A),combo};
+                    var activeKeys=new[]{true,true};
+                    var downKeys=new System.Collections.Generic.HashSet<Keys>{Keys.A};
+                    Check(tracker.Sample(shortcuts,activeKeys,downKeys)==-1,"Wait for overlapping chord");
+                    downKeys.Add(Keys.B);
+                    Check(tracker.Sample(shortcuts,activeKeys,downKeys)==-1,"No repeat while held");
+                    downKeys.Remove(Keys.B);
+                    Check(tracker.Sample(shortcuts,activeKeys,downKeys)==1 && tracker.Sample(shortcuts,activeKeys,downKeys)==-1,"Long chord wins once");
                     app.toolsHub.Enable(true);
-                    ClickTest(form,640,426);Pump(40);bind.Invoke(form,new object[]{Keys.Back});
-                    Check(app.toolsHub.bound[0] && app.toolsHub.binds[0]==(Keys.Control|Keys.Shift|Keys.F6),"Default shortcut released after probe");
+                    form.BeginInvoke((Action)delegate{
+                        foreach(Form dialog in Application.OpenForms)if(dialog is BindingEditor){
+                            ((BindingEditor)dialog).SetDraft(combo);PressWidget(dialog,"Сохранить");return;
+                        }
+                    });
+                    ClickTest(form,640,426);Pump(40);
+                    using(var bindingKey=Registry.CurrentUser.OpenSubKey(prefs))
+                        Check((string)bindingKey.GetValue("BindChord0")=="65,66" && !app.toolsHub.native[0],"Multi-key binding saved");
+                    app.toolsHub.Suspend();app.toolsHub.SetBinding(0,HotkeyChord.Default(0));app.toolsHub.Enable(true);
+                    Check(app.toolsHub.native[0],"Default shortcut registered again");
                     app.toolsHub.Enable(false);
                     var keyPanel=(KeysPanel)app.toolsHub.windows[2];
                     Check(keyPanel.UpdateKey(1,true) && !keyPanel.UpdateKey(1,true) && keyPanel.UpdateKey(1,false),"Count one press per hold");

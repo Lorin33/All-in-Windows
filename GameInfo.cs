@@ -192,6 +192,13 @@ partial class Island {
         }catch(Exception){}
     }
 
+    static Color PingColor(int milliseconds){
+        return milliseconds<0?C(0x9ca9bb):milliseconds<=300?C(0x64e2a0):milliseconds<=600?C(0xffd166):C(0xff707a);
+    }
+    static string PingText(int milliseconds){
+        return milliseconds<0?"—":milliseconds==0?"<1 мс":milliseconds+" мс";
+    }
+
     sealed class GameInfo:Form {
         readonly PerfIsland meter;
         readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=1000};
@@ -336,7 +343,8 @@ partial class Island {
             Txt(g,"FPS",new Rectangle(9,6,40,22),11,accents[0],true);
             Txt(g,fps>0?fps.ToString():Running?"…":"выкл",new Rectangle(42,5,55,22),fps==0?12:15,Color.White,true,2);
             Txt(g,new[]{"LAN","CF","DNS","TCP","HOST"}[target],new Rectangle(7,29,42,22),11,accents[1],true);
-            Txt(g,latency<0?"—":latency==0?"<1 мс":latency+" мс",new Rectangle(41,28,58,22),13,Color.White,true,2);
+            int ms=latency;
+            Txt(g,PingText(ms),new Rectangle(41,28,58,22),13,PingColor(ms),true,2);
         }
         protected override void Dispose(bool disposing){if(disposing){tick.Dispose();StopFrames();}base.Dispose(disposing);}
     }
