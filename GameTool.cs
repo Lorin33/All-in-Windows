@@ -11,10 +11,10 @@ partial class Island {
         readonly Rectangle brand=new Rectangle(13,11,181,64);
         readonly Timer modeTimer=new Timer{Interval=15};
         readonly Stopwatch modeClock=new Stopwatch();
-        Bitmap windowsFrame,gameFrame,terrain;
+        Bitmap windowsFrame,gameFrame;
         bool inGame;
         double phase;
-        int marker;
+        bool gamesSelected;
 
         void InitMode(){
             modeTimer.Tick+=delegate{
@@ -31,7 +31,7 @@ partial class Island {
         }
         void DisposeMode(){
             modeTimer.Dispose();FreeFrames();
-            if(terrain!=null){terrain.Dispose();terrain=null;}
+
         }
         void FinishMode(bool game){
             modeTimer.Stop();modeClock.Reset();FreeFrames();
@@ -175,28 +175,54 @@ partial class Island {
             g.Restore(st);
         }
 
-        static readonly string[] places={"Лесопилка","Переправа","Радиовышка"};
-        static readonly string[] notes={"Главный ангар у северной дороги","Мост через реку между двумя берегами","Смотровая площадка над восточным склоном"};
-        static readonly Point[] pins={new Point(139,113),new Point(274,248),new Point(443,146)};
-        static readonly Color rose=C(0xff5774),dust=C(0xb9a6b0);
-        static readonly Rectangle atlas=new Rectangle(232,87,566,390);
-
+        static readonly string[] supportedGames=new string[0];
+        static readonly Color rose=C(0xff829b),dust=C(0xb9a6b0);
+        void IslandButton(Graphics g,bool games){
+            var box=new Rectangle(games?522:232,94,276,98);
+            bool active=gamesSelected==games;
+            Color accent=active?rose:dust;
+            Fill(g,box,20,active?C(0x482033):box.Contains(pointer)?C(0x362431):C(0x241c26));
+            Fill(g,new Rectangle(box.X+18,120,46,46),14,active?C(0x70263e):C(0x392c39));
+            Txt(g,games?"\uE7FC":"\uE90F",new Rectangle(box.X+18,120,46,46),23,accent,false,1,"Segoe MDL2 Assets");
+            Txt(g,games?"Игры":"Утилиты",new Rectangle(box.X+79,110,161,35),20,white,true);
+            Txt(g,games?"Поддержка игр":"Инструменты Windows",new Rectangle(box.X+79,143,190,25),13,accent);
+            if(active)Fill(g,new Rectangle(box.X+111,186,54,3),1,rose);
+            Hit(box,delegate{gamesSelected=games;});
+        }
+        void GameTools(Graphics g){
+            var hub=app.toolsHub;
+            for(int i=0;i<4;i++){
+                int n=i,y=220+89*i;
+                var row=new Rectangle(232,y,566,78);
+                bool on=i<3 && hub.windows[i].Visible;
+                Fill(g,row,16,row.Contains(pointer)?C(0x32232e):C(0x211922));
+                UtilityIcon(g,i,268,y+39,rose);
+                Txt(g,ToolsHub.labels[i],new Rectangle(301,y+11,345,29),16,white,true);
+                Txt(g,ToolsHub.hints[i],new Rectangle(301,y+40,355,25),13,dust);
+                var button=new Rectangle(666,y+20,114,38);
+                Fill(g,button,13,on?C(0x502238):C(0x372936));
+                Txt(g,i==3?"Выделить":on?"Скрыть":"Показать",button,14,rose,true,1);
+                Hit(row,delegate{hub.Run(n);});
+            }
+        }
+        void GameList(Graphics g){
+            Txt(g,"Поддерживаемые игры",new Rectangle(232,214,566,40),19,white,true);
+            if(supportedGames.Length==0){
+                Fill(g,new Rectangle(232,269,566,238),18,C(0x211922));
+                Txt(g,"\uE7FC",new Rectangle(232,306,566,58),40,rose,false,1,"Segoe MDL2 Assets");
+                Txt(g,"Список пока пуст",new Rectangle(232,369,566,35),19,white,true,1);
+                Txt(g,"Здесь появятся игры, для которых выйдут функции GameTool.",new Rectangle(232,409,566,28),14,dust,false,1);
+                return;
+            }
+            for(int i=0;i<supportedGames.Length;i++)
+                Txt(g,supportedGames[i],new Rectangle(232,264+i*46,566,44),16,white,true);
+        }
         void PaintGame(Graphics g){
             g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             g.Clear(C(0x110e14));hits.Clear();
             using(var bgBrush=new LinearGradientBrush(new Rectangle(0,0,204,vh+extraY),C(0x24141e),C(0x181119),90f))
                 g.FillRectangle(bgBrush,0,0,204,vh+extraY);
             PaintBrand(g,true);
-            Txt(g,"МЕТКИ",new Rectangle(24,91,170,28),12,dust,true);
-            for(int i=0;i<places.Length;i++){
-                int j=i;bool active=marker==i;
-                var r=new Rectangle(13,127+i*57,178,48);
-                if(active || r.Contains(pointer))Fill(g,r,13,active?C(0x4d1829):C(0x311922));
-                var ink=active?C(0xff8197):dust;
-                Txt(g,"0"+(i+1),new Rectangle(24,r.Y,29,48),14,ink,true,1,"Consolas");
-                Txt(g,places[i],new Rectangle(60,r.Y,131,48),15,active?white:dust,true);
-                Hit(r,delegate{marker=j;});
-            }
             BladeArt(g);
             var back=new Rectangle(15,527,174,44);
             Fill(g,back,12,back.Contains(pointer)?C(0x49202e):C(0x2b1c25));
@@ -205,27 +231,11 @@ partial class Island {
             Txt(g,"Esc",new Rectangle(148,527,40,44),12,dust);
             Hit(back,ToggleMode);
             Txt(g,"GameTool   /   "+RunningVersion.ToString(3),new Rectangle(21,578,170,26),13,dust);
+            Txt(g,"GameTool",new Rectangle(232,19,340,50),28,white,true);
             var content=g.Save();g.TranslateTransform(extraX/2,extraY/2);
-            Txt(g,"Мини-карта",new Rectangle(232,19,265,48),28,white,true);
-            Fill(g,new Rectangle(418,32,63,25),12,C(0x471727));
-            Txt(g,"ДЕМО",new Rectangle(418,31,63,26),11,C(0xff91a5),true,1);
-            if(terrain==null)terrain=MakeTerrain();
-            var state=g.Save();
-            using(var path=Round(atlas,36)){
-                g.SetClip(path,CombineMode.Intersect);
-                g.DrawImage(terrain,atlas);
-                for(int i=0;i<pins.Length;i++)MapPin(g,i);
-                g.Restore(state);
-                using(var p=new Pen(C(0x59313f)))g.DrawPath(p,path);
-            }
-            Fill(g,new Rectangle(232,495,566,102),17,C(0x231720));
-            Fill(g,new Rectangle(252,519,54,54),14,C(0x521a2b));
-            Txt(g,"0"+(marker+1),new Rectangle(252,519,54,54),22,C(0xff8296),true,1,"Consolas");
-            Txt(g,places[marker],new Rectangle(320,513,395,33),20,white,true);
-            Txt(g,notes[marker],new Rectangle(320,546,447,29),14,dust);
+            IslandButton(g,false);IslandButton(g,true);
+            if(gamesSelected)GameList(g);else GameTools(g);
             g.Restore(content);
-            if(ClientSize==new Size(vw,vh))using(var border=Round(new Rectangle(1,1,vw-3,vh-3),36))
-            using(var pen=new Pen(C(0x54303c)))g.DrawPath(pen,border);
         }
         static void BladeArt(Graphics g){
             var st=g.Save();g.TranslateTransform(102,404);
@@ -252,80 +262,6 @@ partial class Island {
             }
             g.FillPolygon(Brushes.Crimson,new[]{new Point(0,-44),new Point(7,-34),new Point(0,-24),new Point(-7,-34)});
             g.Restore(st);
-        }
-        void MapPin(Graphics g,int index){
-            int x=atlas.X+pins[index].X,y=atlas.Y+pins[index].Y;
-            var target=new Rectangle(x-24,y-24,48,48);
-            bool active=index==marker;
-            var ink=active?rose:C(0xf2dde1);
-            if(active || target.Contains(pointer)){
-                Fill(g,new Rectangle(x-27,y-27,54,54),27,Color.FromArgb(65,ink));
-                using(var p=new Pen(ink))g.DrawEllipse(p,x-26,y-26,52,52);
-            }
-            Fill(g,new Rectangle(x-17,y-17,34,34),17,active?C(0xd91c46):C(0x20121a));
-            using(var p=new Pen(ink,1.6f))g.DrawEllipse(p,x-17,y-17,34,34);
-            Txt(g,"0"+(index+1),new Rectangle(x-18,y-18,36,36),15,white,true,1,"Consolas");
-            var label=new Rectangle(x-55,y+30,110,25);
-            Fill(g,label,7,Color.FromArgb(226,24,13,20));
-            Txt(g,places[index],label,13,active?C(0xff94a9):white,true,1);
-            Action select=delegate{marker=index;};Hit(target,select);Hit(label,select);
-        }
-        static void Route(Graphics g,Point[] points,int width,int outline,int core){
-            using(var p=new Pen(C(outline),width+3))g.DrawCurve(p,points);
-            using(var p=new Pen(C(core),width))g.DrawCurve(p,points);
-        }
-        Bitmap MakeTerrain(){
-            var bmp=new Bitmap(atlas.Width,atlas.Height);
-            using(var g=Graphics.FromImage(bmp)){
-                g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-                g.Clear(C(0x30202a));
-                // Fictional topography, generated once per window.
-                var random=new Random(232);
-                for(int n=0;n<11;n++){
-                    int x=random.Next(-44,610),y=random.Next(-40,420);
-                    for(int r=116;r>0;r-=9){
-                        var pts=new PointF[80];
-                        for(int k=0;k<pts.Length;k++){
-                            double a=k*2*Math.PI/pts.Length;
-                            double d=r*(1+.18*Math.Sin(3*a+n)+.065*Math.Cos(7*a+r*.019+n));
-                            pts[k]=new PointF(x+(float)(d*Math.Cos(a)),y+(float)(.86*d*Math.Sin(a)));
-                        }
-                        using(var b=new SolidBrush(C(0x30202a+(116-r)/9*0x010101)))g.FillPolygon(b,pts);
-                        using(var p=new Pen(Color.FromArgb(30,239,154,158)))g.DrawPolygon(p,pts);
-                    }
-                }
-                for(int i=0;i<6500;i++){
-                    int x=random.Next(bmp.Width),y=random.Next(bmp.Height);
-                    if(Math.Sin(x*.044)+Math.Cos(y*.06)+Math.Sin((x+y)*.081)<.75)continue;
-                    using(var b=new SolidBrush(Color.FromArgb(85,16,12,17)))g.FillEllipse(b,x,y,random.Next(2,7),5);
-                }
-                Route(g,new[]{new Point(355,-25),new Point(283,46),new Point(309,120),new Point(250,177),new Point(279,258),new Point(220,324),new Point(243,420)},27,0x684554,0x15141f);
-                Route(g,new[]{new Point(-21,32),new Point(85,73),new Point(149,80),new Point(195,113),new Point(231,228),new Point(276,248),new Point(354,246),new Point(427,179),new Point(450,95),new Point(510,-20)},6,0x291e23,0x956f70);
-                Route(g,new[]{new Point(-14,293),new Point(87,264),new Point(134,274),new Point(231,228)},4,0x251920,0x77535d);
-                Route(g,new[]{new Point(354,246),new Point(409,303),new Point(520,305),new Point(599,374)},4,0x251920,0x77535d);
-                foreach(var q in new[]{new Point(133,117),new Point(97,310),new Point(482,152),new Point(479,346)}){
-                    var state=g.Save();g.TranslateTransform(q.X,q.Y);g.RotateTransform(q.Y%2==0?17:-14);
-                    using(var brush=new SolidBrush(C(0x74535c)))
-                    using(var p=new Pen(C(0xae8284))){
-                        for(int i=-2;i<=2;i++)for(int j=-1;j<=1;j++){
-                            if(random.Next(5)==0)continue;
-                            var rect=new Rectangle(i*21,j*21,random.Next(9,19),random.Next(6,16));
-                            g.FillRectangle(brush,rect);g.DrawRectangle(p,rect);
-                        }
-                    }
-                    g.Restore(state);
-                }
-                using(var p=new Pen(Color.FromArgb(24,245,206,218))){
-                    for(int i=0;i<10;i++)g.DrawLine(p,3+i*56,0,3+i*56,390);
-                    for(int i=0;i<7;i++)g.DrawLine(p,0,27+i*56,566,27+i*56);
-                }
-                Fill(g,new Rectangle(491,19,55,55),27,Color.FromArgb(190,21,12,21));
-                g.FillPolygon(Brushes.White,new[]{new Point(519,26),new Point(519,53),new Point(508,60)});
-                g.FillPolygon(Brushes.Crimson,new[]{new Point(519,26),new Point(519,53),new Point(530,60)});
-                Fill(g,new Rectangle(16,347,145,27),8,Color.FromArgb(206,25,14,22));
-                Txt(g,"УЧЕБНЫЙ ПОЛИГОН",new Rectangle(16,347,145,27),11,white,true,1);
-            }
-            return bmp;
         }
     }
 }
