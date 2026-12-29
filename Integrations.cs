@@ -30,6 +30,7 @@ partial class Island {
         }
         quick=new QuickLinks(this);CheckStatus();
         mouseProc=FolderClick;
+        if(folderMode)StyleLinks(false,folderColor,folderScale,null);
     }
     void SaveExtras(){
         using(var k=Registry.CurrentUser.CreateSubKey(prefs)){
@@ -39,7 +40,7 @@ partial class Island {
             k.SetValue("ShowVPN",showVPN?1:0);k.SetValue("ShowZapret",showZap?1:0);
             k.SetValue("DesktopFolders",folderMode?1:0);k.SetValue("GridColumns",cols);k.SetValue("GridAccent",folderColor);
         }
-        if(folderMode)RefreshBadges();
+        if(folderMode){RefreshBadges();StyleLinks(false,folderColor,folderScale,null);}
         CheckStatus();Tick();
     }
     static bool ValidFile(string file,bool vpn){
@@ -406,6 +407,7 @@ partial class Island {
         }
     }
     static void ClearBadges(){
+        StyleLinks(true,0,0,null);
         try{
             foreach(string path in Directory.GetDirectories(UserDesktop)){
                 try{ConfigureFolder(path,null);}catch(IOException){}catch(UnauthorizedAccessException){}
@@ -507,6 +509,7 @@ partial class Island {
         if(folderMode && !paused)ApplyFolderStyle();
     }
     void ApplyFolderStyle(){
+        StyleLinks(false,folderColor,folderScale,null);
         try{
 
             foreach(string path in Directory.GetDirectories(UserDesktop)){
@@ -530,10 +533,11 @@ partial class Island {
         if(changedIcon)ScheduleFolderRefresh();
     }
     sealed class LinkSpot{public Rectangle bounds;public string path;}
-    static List<LinkSpot> FolderLocations(IntPtr list){
+    static List<LinkSpot> FolderLocations(IntPtr list,Dictionary<string,string> links=null){
         var spots=new List<LinkSpot>();
         if(list==zero || !IsWindowVisible(list))return spots;
         var dirs=new Dictionary<string,string>(StringComparer.Ordinal);
+        if(links!=null)foreach(var entry in links)dirs[entry.Key]=entry.Value;
         foreach(var root in new[]{Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)}){
             try{foreach(string dir in System.IO.Directory.GetDirectories(root))dirs[System.IO.Path.GetFileName(dir)]=dir;}catch(Exception){}
         }
@@ -555,10 +559,10 @@ partial class Island {
                 }catch(Exception){}finally{if(child!=null && Marshal.IsComObject(child))Marshal.ReleaseComObject(child);}
             }
         }finally{Marshal.ReleaseComObject(a);}
-        var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var duplicates=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach(var spot in spots)if(!seen.Add(spot.path))duplicates.Add(spot.path);
-        spots.RemoveAll(delegate(LinkSpot spot){return duplicates.Contains(spot.path);});
+        // Two shortcuts can point at the same target. Reject only ambiguous hit boxes.
+        var seen=new HashSet<Rectangle>();var duplicates=new HashSet<Rectangle>();
+        foreach(var spot in spots)if(!seen.Add(spot.bounds))duplicates.Add(spot.bounds);
+        spots.RemoveAll(delegate(LinkSpot spot){return duplicates.Contains(spot.bounds);});
         return spots;
     }
     delegate IntPtr MouseProc(int code,IntPtr message,IntPtr data);
@@ -583,6 +587,8 @@ partial class Island {
             return folderDispatch;
         }
     }
+    long linkSignature;
+    Dictionary<string,string> cachedLinks;
     bool readingDesktop;
     Point firstPoint;
     string firstPath,pendingPath;
@@ -600,12 +606,24 @@ partial class Island {
         int generation=folderGeneration;
         System.Threading.ThreadPool.QueueUserWorkItem(delegate{
             List<LinkSpot> found=null;
-            try{found=FolderLocations(list);}catch(Exception){}
+            bool linksChanged=false;
+            try{
+                long signature=0;
+                foreach(string file in Directory.GetFiles(UserDesktop,"*.lnk"))
+                    signature^=File.GetLastWriteTimeUtc(file).Ticks^file.GetHashCode();
+                if(signature!=linkSignature || cachedLinks==null){
+                    var links=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                    StyleLinks(false,0,0,links);
+                    cachedLinks=links;linkSignature=signature;linksChanged=true;
+                }
+                found=FolderLocations(list,cachedLinks);
+            }catch(Exception){}
             try{dispatch.BeginInvoke((Action)delegate{
                 readingDesktop=false;
                 if(list!=desktop || generation!=folderGeneration || paused || !folderMode)return;
                 if(found==null)return;
                 spots=found;scan.Restart();RefreshBadges();
+                if(linksChanged)StyleLinks(false,folderColor,folderScale,null);
             });}catch(InvalidOperationException){}
         });
     }

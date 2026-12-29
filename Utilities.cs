@@ -43,8 +43,9 @@ partial class Island {
             for(int i=0;i<4;i++){
                 int n=i,y=94+i*60;
                 Txt(g,ToolsHub.labels[i],new Rectangle(254,y,320,31),16,white,true);
-                Txt(g,ToolsHub.hints[i],new Rectangle(254,y+27,363,23),13,muted);
+                Txt(g,ToolsHub.hints[i],new Rectangle(254,y+27,302,23),13,muted);
                 bool on=i<3 && hub.windows[i].Visible;
+                if(i<3)Button(g,565,y+7,51,"⚙",delegate{hub.windows[n].Customize(this);});
                 Button(g,627,y+7,143,i==3?"Выделить":on?"Скрыть":"Показать",delegate{hub.Run(n);},!on);
             }
             Section(g,355,246);
@@ -191,14 +192,36 @@ partial class Island {
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            g.Clear(Parent.BackColor);
+            var widget=Parent as FloatPanel;
+            if(widget!=null)MeterSurface(g,new Rectangle(-Left,-Top,Parent.Width,Parent.Height),Parent.BackColor);else g.Clear(Parent.BackColor);
             bool hot=ClientRectangle.Contains(PointToClient(Cursor.Position));
-            Fill(g,ClientRectangle,9,hot?ControlPaint.Light(BackColor,.18f):BackColor);
-            Txt(g,Text,ClientRectangle,Height<27?11:13,Enabled?ForeColor:Color.Gray,true,1,Text=="\uE72E" || Text=="\uE785"?"Segoe MDL2 Assets":"Segoe UI");
+            bool header=Parent is FloatPanel && Top<10;
+            if(widget==null || hot)Fill(g,new Rectangle(1,1,Width-2,Height-2),Math.Max(6,(Height-2)/2),hot?ControlPaint.Light(BackColor,.18f):BackColor);
+            if(widget!=null){
+                int d=Math.Max(4,Height/4);
+                if(Text=="▴" || Text=="▾"){
+                    MeterChevron(g,Width/2+(Text=="▴"?-2:2),Height/2,d,2,Text=="▾");return;
+                }
+                if(!header){
+                    if(Left>16)using(var line=new Pen(Color.FromArgb(38,Color.White)))g.DrawLine(line,0,6,0,Height-6);
+                    if(ForeColor!=Color.White)using(var mark=new Pen(ForeColor,2))g.DrawLine(mark,Width/4,Height-2,Width*3/4,Height-2);
+                }
+            }
+            if(Text=="↘" || Text=="↗"){
+                float d=Math.Min(Width,Height)*.20f;
+                g.TranslateTransform(Width/2f,Height/2f);
+                if(Text=="↗")g.ScaleTransform(1,-1);
+                using(var p=new Pen(ForeColor,1.65f)){
+                    p.StartCap=p.EndCap=System.Drawing.Drawing2D.LineCap.Round;
+                    g.DrawLine(p,-d,-d,d,d);g.DrawLine(p,d,d,d,-d*.35f);g.DrawLine(p,d,d,-d*.35f,d);
+                }
+                return;
+            }
+            Txt(g,Text,ClientRectangle,header?14:Height<27?11:13,Enabled?(widget!=null && !header?Color.White:ForeColor):Color.Gray,true,1,Text=="\uE72E" || Text=="\uE785"?"Segoe MDL2 Assets":"Segoe UI");
         }
     }
     class FloatPanel:Form {
-        protected readonly Color ink=C(0xf3f6fc),mintInk=C(0x64e2c5),field=C(0x164449);
+        protected Color ink=Color.White,mintInk=C(0x64e2c5),field=C(0x164449);
         protected readonly Timer pulse=new Timer();
         public readonly Label title;
         protected float ratio=1;
@@ -208,9 +231,9 @@ partial class Island {
         Button lockButton,foldButton,scaleButton;
         protected void SetupPanel(){
             natural=ClientSize;
-            lockButton=Btn("",Width-137,5,30,28,delegate{locked=!locked;ApplyPanel();});
-            foldButton=Btn("",Width-104,5,30,28,delegate{folded=!folded;ApplyPanel();});
-            scaleButton=Btn("",Width-71,5,30,28,delegate{ratio=ratio==1?.85f:ratio<1?1.2f:1;ApplyPanel();});
+            lockButton=Btn("",Width-31,9,24,20,delegate{locked=!locked;ApplyPanel();});
+            foldButton=Btn("",6,9,18,20,delegate{folded=!folded;ApplyPanel();});
+            scaleButton=Btn("",Width-96,5,28,28,delegate{ratio=ratio==1?.85f:ratio<1?1.2f:1;ApplyPanel();});
             foreach(Control c in Controls)originals[c]=c.Bounds;
             locked=ToolInt(Text+"Locked",0)==1;folded=ToolInt(Text+"Fold",0)==1;
             ratio=Math.Max(85,Math.Min(120,ToolInt(Text+"Size",100)))/100f;
@@ -226,7 +249,7 @@ partial class Island {
                 var r=pair.Value;pair.Key.Bounds=new Rectangle(U(r.X),U(r.Y),U(r.Width),U(r.Height));
             }
             ClientSize=new Size(U(natural.Width),U(folded?39:BodyHeight));
-            using(var path=Round(ClientRectangle,26))Region=new Region(path);
+            ShapeIsland(this,U(36));
             title.Cursor=locked?Cursors.Default:Cursors.SizeAll;
             lockButton.Text=locked?"\uE72E":"\uE785";lockButton.ForeColor=locked?mintInk:ink;
             foldButton.Text=folded?"▾":"▴";scaleButton.Text=ratio==1?"↘":ratio<1?"↗":"1×";
@@ -238,27 +261,77 @@ partial class Island {
             }
             StoreTool(Text+"Locked",locked?1:0);StoreTool(Text+"Fold",folded?1:0);StoreTool(Text+"Size",U(100));Invalidate(true);
         }
+        int theme,accent,opacity;
+        public void Customize(Form owner){
+            using(var dialog=new Form{Text="Виджет · "+Text,ClientSize=new Size(358,260),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedToolWindow,TopMost=true,Font=Font,BackColor=BackColor,ForeColor=ink}){
+                int t=theme,a=accent;
+                var buttons=new System.Collections.Generic.List<Button>();
+                Action mark=delegate{for(int j=0;j<buttons.Count;j++)buttons[j].Text=j==t || j==surfaces.Length+a?"✓":"";};
+                for(int row=0;row<2;row++){
+                    var palette=row==0?surfaces:accents;
+                    dialog.Controls.Add(new Label{Text=row==0?"Цвет фона":"Цвет акцента",Bounds=new Rectangle(16,8+row*64,300,22)});
+                    for(int i=0;i<palette.Length;i++){
+                        int n=i;bool bg=row==0;
+                        var b=new Button{Bounds=new Rectangle(17+i*40,32+row*64,32,28),BackColor=palette[i],ForeColor=bg?Color.White:Color.Black,FlatStyle=FlatStyle.Flat};
+                        b.FlatAppearance.BorderColor=Color.Gray;b.Click+=delegate{if(bg)t=n;else a=n;mark();};
+                        buttons.Add(b);dialog.Controls.Add(b);
+                    }
+                }
+                mark();
+                var label=new Label{Bounds=new Rectangle(16,139,320,24)};
+                var slider=new TrackBar{Bounds=new Rectangle(10,162,337,38),Minimum=35,Maximum=100,Value=opacity,TickStyle=TickStyle.None};
+                slider.ValueChanged+=delegate{label.Text="Непрозрачность   "+slider.Value+" %";};label.Text="Непрозрачность   "+opacity+" %";
+                var save=new ToolButton{Text="Применить",BackColor=field,ForeColor=mintInk,Bounds=new Rectangle(16,207,326,38),DialogResult=DialogResult.OK};
+                dialog.Controls.AddRange(new Control[]{label,slider,save});
+                if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
+                theme=t;accent=a;opacity=slider.Value;
+                StoreTool(Text+"Theme",theme);StoreTool(Text+"Accent",accent);StoreTool(Text+"Opacity",opacity);
+                var old=mintInk;var oldField=field;
+                ApplyColors();
+                foreach(Control c in Controls){
+                    if(c.BackColor==oldField)c.BackColor=field;
+                    if(c.ForeColor==old)c.ForeColor=mintInk;
+                }
+                ApplyPanel();
+            }
+        }
+        void ApplyColors(){
+            BackColor=surfaces[theme];field=ControlPaint.Light(BackColor,.12f);
+            mintInk=accents[accent];Opacity=opacity/100.0;
+        }
         Point anchor;
         protected FloatPanel(string name,int w,int h){
             Text=name;ClientSize=new Size(w,h);AutoScaleMode=AutoScaleMode.None;
             FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
-            TopMost=true;ShowInTaskbar=false;DoubleBuffered=true;BackColor=surfaces[Math.Max(0,Math.Min(surfaces.Length-1,ToolInt("StatsThemePalette",2)))];field=ControlPaint.Light(BackColor,.12f);ForeColor=ink;
+            TopMost=true;ShowInTaskbar=false;DoubleBuffered=true;
+            theme=Math.Max(0,Math.Min(surfaces.Length-1,ToolInt(name+"Theme",ToolInt("StatsThemePalette",2))));
+            accent=Math.Max(0,Math.Min(accents.Length-1,ToolInt(name+"Accent",0)));
+            opacity=Math.Max(35,Math.Min(100,ToolInt(name+"Opacity",ToolInt("StatsOpacity",91))));ApplyColors();ForeColor=ink;
             Font=new Font("Segoe UI",10f);
-            using(var path=Round(ClientRectangle,28))Region=new Region(path);
-            title=Caption(name,13,4,w-152,31);title.ForeColor=mintInk;title.Cursor=Cursors.SizeAll;
+            ShapeIsland(this,36);
+            title=Caption(name,39,4,w-139,31);title.Font=new Font("Segoe UI",9f,FontStyle.Bold);title.ForeColor=ink;title.Cursor=Cursors.SizeAll;
             title.MouseDown+=delegate(object o,MouseEventArgs e){anchor=e.Location;};
             title.MouseMove+=delegate(object o,MouseEventArgs e){
                 if(!locked && e.Button==MouseButtons.Left && title.Capture)Location=new Point(Left+e.X-anchor.X,Top+e.Y-anchor.Y);
             };
-            Btn("×",w-38,5,30,28,Hide);
+            Btn("×",w-64,5,28,28,Hide);
             title.MouseUp+=delegate{StoreTool(name+"X",Left);StoreTool(name+"Y",Top);};
             VisibleChanged+=delegate{if(!Disposing && !IsDisposed)StoreTool("WidgetShow"+(this is TimePanel?0:this is NotesPanel?1:2),Visible?1:0);};
             FormClosing+=delegate(object o,FormClosingEventArgs e){if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
         }
         protected override void OnPaint(PaintEventArgs e){
             base.OnPaint(e);e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using(var path=Round(new Rectangle(1,1,Width-3,Height-3),26))
-            using(var p=new Pen(Color.FromArgb(120,mintInk)))e.Graphics.DrawPath(p,path);
+            var g=e.Graphics;
+
+            Outline(g,this,U(36),Color.FromArgb(55,255,255,255));
+            using(var dot=new SolidBrush(mintInk))g.FillEllipse(dot,U(29),U(17),U(6),U(6));
+            using(var line=new Pen(Color.FromArgb(38,Color.White))){
+                for(int i=1;i<=3;i++)g.DrawLine(line,Width-U(2+32*i),U(10),Width-U(2+32*i),U(29));
+                if(!Compact)g.DrawLine(line,U(14),U(38),Width-U(14),U(38));
+            }
+        }
+        protected override void OnPaintBackground(PaintEventArgs e){
+            MeterSurface(e.Graphics,ClientRectangle,BackColor);
         }
         public void Place(int n){
             var saved=new Point(ToolInt(Text+"X",-100000),ToolInt(Text+"Y",-100000));
@@ -268,7 +341,7 @@ partial class Island {
             Location=new Point(r.Right-Width-18,Math.Min(r.Bottom-Height,r.Top+48+new[]{0,206,579}[n]));
         }
         protected Label Caption(string text,int x,int y,int w,int h){
-            var l=new SmoothLabel{Text=text,Bounds=new Rectangle(x,y,w,h),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
+            var l=new SmoothLabel{ForeColor=Color.White,BackColor=Color.Transparent,Text=text,Bounds=new Rectangle(x,y,w,h),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
             Controls.Add(l);return l;
         }
         protected Button Btn(string name,int x,int y,int width,int height,Action click){
@@ -294,7 +367,7 @@ partial class Island {
             face=Caption("",10,71,328,58);face.Font=new Font("Segoe UI",25f,FontStyle.Bold);face.TextAlign=ContentAlignment.MiddleCenter;
             minutes=Math.Max(1,Math.Min(1440,ToolInt("TimerMinutes",5)));
             minuteEntry=new TextBox{Text=minutes.ToString(),Bounds=new Rectangle(42,141,52,25),MaxLength=4,TextAlign=HorizontalAlignment.Center,
-                BorderStyle=BorderStyle.None,BackColor=field,ForeColor=mintInk,Font=new Font("Segoe UI",11f,FontStyle.Bold)};
+                BorderStyle=BorderStyle.None,BackColor=field,ForeColor=ink,Font=new Font("Segoe UI",11f,FontStyle.Bold)};
             Controls.Add(minuteEntry);
             minuteEntry.KeyPress+=delegate(object sender,KeyPressEventArgs e){if(!Char.IsControl(e.KeyChar) && !Char.IsDigit(e.KeyChar))e.Handled=true;};
             minuteEntry.KeyDown+=delegate(object sender,KeyEventArgs e){
@@ -358,7 +431,7 @@ partial class Island {
             less.Enabled=more.Enabled=minuteEntry.Enabled=watches[1].ElapsedTicks==0 && savedMs[1]==0;
             var watch=watches[mode];
             toggle.Text=watch.IsRunning?"Пауза":"Старт";
-            face.ForeColor=finished && mode==1?mintInk:ink;
+            face.ForeColor=ink;
             var t=mode==1?TimeSpan.FromSeconds(Math.Max(0,Math.Ceiling(left.TotalSeconds))):watch.Elapsed+TimeSpan.FromMilliseconds(savedMs[mode]);
             face.Text=mode==0?DateTime.Now.ToString("HH:mm:ss"):String.Format("{0:00}:{1:00}:{2:00}",(int)t.TotalHours,t.Minutes,t.Seconds)+(mode==2?"."+((int)t.Milliseconds/10).ToString("00"):"");
             if(Compact && !finished)title.Text=face.Text;
@@ -368,127 +441,178 @@ partial class Island {
     }
 
     sealed class NotesPanel:FloatPanel {
-        readonly TextBox memo,input;
-        readonly CheckedListBox tasks;
-        readonly ListBox barter;
-        readonly NumericUpDown goal;
+        readonly TextBox memo,input,amount,discount,goal;
+        readonly ListBox tasks,barter;
         readonly Button[] tabs=new Button[3];
-        readonly Button add,remove,pin,plus,minus,editTrade;
-        int view;
+        readonly Button add,remove,pin,plus,minus;
+        readonly Label amountLabel,discountLabel;
+        readonly Timer animate=new Timer{Interval=16};
+        readonly Stopwatch age=new Stopwatch();
+        object appearing;
+        int view,percent;
         public sealed class Item {
-            public string name,category="";
+            public string name;
             public int count,total;
-            public bool pinned;
-            public override string ToString(){return (pinned?"★  ":"")+(count>=total?"✓  ":"")+count+" / "+total+"    "+(category==""?"":"["+category+"] ")+name;}
+            public bool pinned,done;
+            public override string ToString(){return name;}
+            public int Target(int pct){return (int)Math.Ceiling(total*(100-Math.Max(0,Math.Min(100,pct)))/100m);}
         }
-        public NotesPanel():base("Заметки и задачи",380,365){
-            for(int i=0;i<3;i++){int n=i;tabs[i]=Btn(new[]{"Список","Чек-лист","Бартер"}[i],14+119*i,42,114,32,delegate{Switch(n);});}
-            memo=new TextBox{Multiline=true,Bounds=new Rectangle(15,86,350,261),ScrollBars=ScrollBars.Vertical,BackColor=field,ForeColor=ink,BorderStyle=BorderStyle.None,AcceptsReturn=true};
-            input=new TextBox{Bounds=new Rectangle(15,90,183,28),BackColor=field,ForeColor=ink,BorderStyle=BorderStyle.FixedSingle,MaxLength=180};
-            tasks=new CheckedListBox{Bounds=new Rectangle(15,129,350,177),CheckOnClick=true,IntegralHeight=false,HorizontalScrollbar=true,BackColor=field,ForeColor=ink,BorderStyle=BorderStyle.None};
-            barter=new ListBox{Bounds=tasks.Bounds,IntegralHeight=false,HorizontalScrollbar=true,BackColor=field,ForeColor=ink,BorderStyle=BorderStyle.None};
-            goal=new NumericUpDown{Bounds=new Rectangle(203,90,67,28),Minimum=1,Maximum=99999,Value=1,BackColor=field,ForeColor=ink};
-            Controls.AddRange(new Control[]{memo,input,tasks,barter,goal});
-            add=Btn("Добавить",275,86,91,31,AddTask);
-            minus=Btn("−",14,317,44,32,delegate{Step(-1);});
-            plus=Btn("+",62,317,44,32,delegate{Step(1);});
-            pin=Btn("Закрепить",110,317,126,32,Pin);
-            remove=Btn("Удалить",240,317,126,32,delegate{
-                ListBox list=view==1?tasks:barter;
+        TextBox Entry(string name,int x,int y,int w,string initial){
+            var box=new TextBox{Name=name,Text=initial,Bounds=new Rectangle(x,y,w,25),BackColor=field,ForeColor=ink,
+                Font=new Font("Segoe UI",11f),BorderStyle=BorderStyle.None,MaxLength=name=="name"?180:7,TextAlign=name=="name"?HorizontalAlignment.Left:HorizontalAlignment.Center};
+            if(name!="name")box.KeyPress+=delegate(object sender,KeyPressEventArgs e){if(!Char.IsControl(e.KeyChar) && !Char.IsDigit(e.KeyChar))e.Handled=true;};
+            box.Enter+=delegate{box.SelectAll();};Controls.Add(box);return box;
+        }
+        ListBox Rows(string name,int height){
+            var list=new ListBox{Name=name,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=46,Bounds=new Rectangle(14,129,374,height),IntegralHeight=false,BackColor=BackColor,ForeColor=ink,BorderStyle=BorderStyle.None};
+            list.DrawItem+=PaintItem;Controls.Add(list);return list;
+        }
+        public NotesPanel():base("Заметки и задачи",402,419){
+            for(int i=0;i<3;i++){int n=i;tabs[i]=Btn(new[]{"Список","Чек-лист","Бартер"}[i],14+126*i,42,121,32,delegate{Switch(n);});}
+            memo=new TextBox{Multiline=true,Bounds=new Rectangle(18,92,366,306),Font=new Font("Segoe UI",11f),ScrollBars=ScrollBars.Vertical,BackColor=field,ForeColor=ink,BorderStyle=BorderStyle.None,AcceptsReturn=true};
+            Controls.Add(memo);
+            input=Entry("name",24,93,175,"");goal=Entry("goal",222,93,56,"1");
+            tasks=Rows("tasks",239);barter=Rows("barter",190);
+            add=Btn("Добавить",293,85,95,36,AddTask);
+            amountLabel=Caption("Кол-во",14,323,62,36);amount=Entry("amount",81,331,68,"1");
+            minus=Btn("−",163,323,38,36,delegate{Step(-1);});
+            plus=Btn("+",206,323,38,36,delegate{Step(1);});
+            discountLabel=Caption("Скидка %",253,323,77,36);percent=Math.Max(0,Math.Min(100,ToolInt("Discount",0)));
+            discount=Entry("discount",338,331,41,percent.ToString());discount.MaxLength=3;
+            discount.TextChanged+=delegate{
+                int v;if(!int.TryParse(discount.Text,out v))return;
+                percent=Math.Min(100,v);StoreTool("Discount",percent);barter.Invalidate();
+            };
+            discount.Leave+=delegate{discount.Text=percent.ToString();};
+            amount.KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Step(e.Shift?-1:1);}};
+            pin=Btn("Закрепить",14,371,183,34,Pin);
+            remove=Btn("Удалить",205,371,183,34,delegate{
+                var list=view==1?tasks:barter;
                 if(list.SelectedIndex<0)return;
-                list.Items.RemoveAt(list.SelectedIndex);SaveNotes();
+                int index=list.SelectedIndex;list.Items.RemoveAt(index);list.SelectedIndex=Math.Min(index,list.Items.Count-1);SaveNotes();
             });
-            editTrade=Btn("Количество и категория",14,273,352,34,EditTrade);
-            barter.Height=132;barter.DoubleClick+=delegate{EditTrade();};
-            barter.SelectedIndexChanged+=delegate{var v=barter.SelectedItem as Item;pin.Text=v!=null && v.pinned?"Открепить":"Закрепить";};
+            tasks.MouseDown+=delegate(object o,MouseEventArgs e){if(e.Button==MouseButtons.Left)ToggleTask(tasks.IndexFromPoint(e.Location));};
+            tasks.KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Space){e.SuppressKeyPress=true;ToggleTask(tasks.SelectedIndex);}};
+            barter.SelectedIndexChanged+=delegate{if(view==2)UpdatePin();};
             input.KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;AddTask();}};
             using(var key=Registry.CurrentUser.OpenSubKey(prefs)){
                 if(key!=null){
                     memo.Text=key.GetValue("Memo") as string??"";
                     foreach(string item in key.GetValue("Todo") as string[]??new string[0])
-                        if(item.Length>1)tasks.Items.Add(item.Substring(1),item[0]=='1');
-                    var groups=key.GetValue("TradeCategories") as string[]??new string[0];
+                        if(item.Length>1)tasks.Items.Add(new Item{name=item.Substring(1),done=item[0]=='1'});
                     foreach(string row in key.GetValue("Trades") as string[]??new string[0]){
                         string[] f=row.Split(new[]{'|'},4);int done,max;
                         if(f.Length==4 && int.TryParse(f[1],out done) && int.TryParse(f[2],out max) && max>0)
-                            barter.Items.Add(new Item{category=groups.Length>barter.Items.Count?groups[barter.Items.Count].Substring(groups[barter.Items.Count].StartsWith("@")?1:0):"",pinned=f[0]=="1",count=done,total=max,name=f[3]});
+                            barter.Items.Add(new Item{pinned=f[0]=="1",count=done,total=max,name=f[3]});
                     }
                 }
             }
+            if(barter.Items.Count>0)barter.SelectedIndex=0;
             pulse.Interval=400;pulse.Tick+=delegate{SaveNotes();};
             memo.TextChanged+=delegate{pulse.Stop();pulse.Start();};
-            tasks.ItemCheck+=delegate{pulse.Start();};
+            animate.Tick+=delegate{
+                if(age.ElapsedMilliseconds>=180){animate.Stop();appearing=null;}
+                (view==1?tasks:barter).Invalidate();
+            };
             VisibleChanged+=delegate{if(!Visible && !Disposing)SaveNotes();};
             SetupPanel();Switch(Math.Max(0,Math.Min(2,ToolInt("NotesView",0))));
+        }
+        protected override void OnPaint(PaintEventArgs e){
+            base.OnPaint(e);if(Compact)return;
+            foreach(var c in new[]{memo,input,amount,discount,goal})if(c.Visible)
+                Fill(e.Graphics,Rectangle.Inflate(c.Bounds,U(c==memo?4:9),U(7)),U(10),field);
+        }
+        void PaintItem(object sender,DrawItemEventArgs e){
+            var list=(ListBox)sender;if(e.Index<0 || e.Index>=list.Items.Count)return;
+            var item=(Item)list.Items[e.Index];var g=e.Graphics;
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            using(var b=new SolidBrush(BackColor))g.FillRectangle(b,e.Bounds);
+            var r=Rectangle.Inflate(e.Bounds,-1,-U(3));
+            if(item==appearing){int gap=U((int)(16*Math.Pow(1-Math.Min(1,age.ElapsedMilliseconds/180.0),3)));r.X+=gap;r.Width-=gap;}
+            bool trade=list==barter,selected=e.Index==list.SelectedIndex,done=trade?item.count>=item.Target(percent):item.done;
+            Fill(g,r,U(14),field);
+            if(selected)using(var p=new Pen(Color.FromArgb(160,mintInk)))using(var path=Round(r,U(28)))g.DrawPath(p,path);
+            if(trade){
+                int right=r.Right-U(14),size=U(14);
+                string now=item.count+" / "+item.Target(percent);
+                string old=percent>0 && item.Target(percent)!=item.total?item.total.ToString():"";
+                using(var font=new Font("Segoe UI",size,FontStyle.Bold,GraphicsUnit.Pixel)){
+                    if(old.Length>0){
+                        int width=(int)Math.Ceiling(g.MeasureString(old,font).Width);
+                        var muted=Color.FromArgb(185,ink);
+                        using(var brush=new SolidBrush(muted))g.DrawString(old,font,brush,right-width,r.Y+(r.Height-font.GetHeight(g))/2f);
+                        using(var pen=new Pen(muted,1.4f))g.DrawLine(pen,right-width,r.Y+r.Height/2,right,r.Y+r.Height/2);
+                        right-=width+U(6);
+                    }
+                    int span=Math.Min(right-r.Left-U(72),(int)Math.Ceiling(g.MeasureString(now,font).Width)+U(6));
+                    Txt(g,now,new Rectangle(right-span,r.Y,span,r.Height),size,ink,true,2);
+                    Txt(g,(item.pinned?"★  ":"")+item.name,new Rectangle(r.Left+U(14),r.Y,Math.Max(1,right-span-r.Left-U(20)),r.Height),U(15),ink,true);
+                }
+                return;
+            }
+            int x=r.X+U(21),y=r.Y+r.Height/2,d=U(9);
+            using(var p=new Pen(mintInk,1.5f))g.DrawEllipse(p,x-d,y-d,d*2,d*2);
+            if(done){
+                Fill(g,new Rectangle(x-d,y-d,d*2,d*2),d,mintInk);
+                using(var p=new Pen(BackColor,2))g.DrawLines(p,new[]{new Point(x-U(5),y),new Point(x-U(1),y+U(4)),new Point(x+U(5),y-U(4))});
+            }
+            Txt(g,(item.pinned?"★  ":"")+item.name,new Rectangle(r.X+U(38),r.Y,r.Width-U(47),r.Height),U(15),ink,true);
+
         }
         void Switch(int n){
             view=n;
             for(int i=0;i<3;i++)tabs[i].ForeColor=i==n?mintInk:ink;
             memo.Visible=n==0;tasks.Visible=n==1;
-            editTrade.Visible=goal.Visible=barter.Visible=minus.Visible=plus.Visible=n==2;
+            amountLabel.Visible=discountLabel.Visible=amount.Visible=discount.Visible=goal.Visible=barter.Visible=minus.Visible=plus.Visible=n==2;
             input.Visible=add.Visible=remove.Visible=pin.Visible=n!=0;
-            LayoutBody();
-            title.Text=n==2?"Бартер · предмет и цель":"Заметки и задачи";
-            pin.Text=n==1?"Наверх":barter.SelectedItem!=null && ((Item)barter.SelectedItem).pinned?"Открепить":"Закрепить";
-            StoreTool("NotesView",view);
+            LayoutBody();title.Text=n==2?"Бартер · предмет и цель":"Заметки и задачи";
+            UpdatePin();StoreTool("NotesView",view);Invalidate();
         }
-        protected override void LayoutBody(){input.Width=U(view==1?255:183);}
-        void EditTrade(){
-            int index=barter.SelectedIndex;
-            if(index<0){MessageBox.Show(this,"Выберите предмет в списке.","Бартер");return;}
-            var item=(Item)barter.Items[index];
-            using(var dialog=new Form{Text=item.name,ClientSize=new Size(342,205),FormBorderStyle=FormBorderStyle.FixedToolWindow,StartPosition=FormStartPosition.CenterParent,BackColor=BackColor,ForeColor=ink,Font=Font,TopMost=true}){
-                var category=new ComboBox{Bounds=new Rectangle(16,39,308,32),Text=item.category,BackColor=field,ForeColor=ink,MaxLength=50};
-                foreach(Item other in barter.Items)if(other.category!="" && !category.Items.Contains(other.category))category.Items.Add(other.category);
-                var amount=new NumericUpDown{Bounds=new Rectangle(16,110,308,30),Maximum=item.total,BackColor=field,ForeColor=ink};
-                var addCount=new Button{Text="Прибавить",Bounds=new Rectangle(16,154,148,36),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Yes};
-                var setCount=new Button{Text="Установить",Bounds=new Rectangle(176,154,148,36),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.OK};
-                dialog.Controls.AddRange(new Control[]{new Label{Text="Категория · выберите или введите",Bounds=new Rectangle(16,11,308,25)},category,
-                    new Label{Text="Количество · сейчас "+item.count+" из "+item.total,Bounds=new Rectangle(16,82,308,25)},amount,addCount,setCount});
-                dialog.AcceptButton=addCount;
-                var result=dialog.ShowDialog(this);
-                if(result!=DialogResult.Yes && result!=DialogResult.OK)return;
-                item.category=category.Text.Trim();
-                item.count=Math.Min(item.total,(result==DialogResult.Yes?item.count:0)+(int)amount.Value);
-                barter.Items[index]=item;barter.SelectedIndex=index;SaveNotes();
-            }
+        void UpdatePin(){var item=barter.SelectedItem as Item;pin.Text=view==1?"Наверх":item!=null && item.pinned?"Открепить":"Закрепить";}
+        protected override void LayoutBody(){
+            input.Width=U(view==1?254:175);tasks.ItemHeight=barter.ItemHeight=U(46);
+            tasks.BackColor=barter.BackColor=BackColor;
         }
-        void Step(int delta){
-            int i=barter.SelectedIndex;if(i<0)return;
-            var item=(Item)barter.Items[i];item.count=Math.Max(0,Math.Min(item.total,item.count+delta));
-            barter.Items[i]=item;barter.SelectedIndex=i;SaveNotes();
+        void ToggleTask(int index){
+            if(index<0)return;var t=(Item)tasks.Items[index];t.done=!t.done;tasks.Invalidate();SaveNotes();
+        }
+        void Step(int sign){
+            var item=barter.SelectedItem as Item;int delta;
+            if(item==null || !int.TryParse(amount.Text,out delta) || delta<1)return;
+            item.count=(int)Math.Min(int.MaxValue,Math.Max(0L,item.count+(long)sign*delta));barter.Invalidate();SaveNotes();
         }
         void Pin(){
-            if(view==1 && tasks.SelectedIndex>=0){
-                int i=tasks.SelectedIndex;var item=tasks.Items[i];bool check=tasks.GetItemChecked(i);
-                tasks.Items.RemoveAt(i);tasks.Items.Insert(0,item);tasks.SetItemChecked(0,check);tasks.SelectedIndex=0;
-            }else if(view==2 && barter.SelectedIndex>=0){
-                var item=(Item)barter.SelectedItem;item.pinned=!item.pinned;
-                barter.Items.Remove(item);barter.Items.Insert(item.pinned?0:barter.Items.Count,item);barter.SelectedItem=item;
-            }
+            var list=view==1?tasks:barter;var item=list.SelectedItem as Item;
+            if(item==null)return;
+            if(view==2)item.pinned=!item.pinned;
+            list.Items.Remove(item);list.Items.Insert(view==1 || item.pinned?0:list.Items.Count,item);list.SelectedItem=item;
             SaveNotes();
         }
         void AddTask(){
             string text=input.Text.Trim();if(text=="")return;
-            if(view==1)tasks.SelectedIndex=tasks.Items.Add(text);
-            else barter.SelectedIndex=barter.Items.Add(new Item{name=text,total=(int)goal.Value});
+            int total=1;
+            if(view==2 && (!int.TryParse(goal.Text,out total) || total<1)){goal.Focus();return;}
+            var list=view==1?tasks:barter;
+            appearing=new Item{name=text,total=total};list.SelectedIndex=list.Items.Add(appearing);
+            if(ToolInt("ReduceMotion",0)==0){age.Restart();animate.Start();}else appearing=null;
             input.Clear();SaveNotes();input.Focus();
         }
         void SaveNotes(){
             pulse.Stop();
             try{
                 var rows=new string[tasks.Items.Count];
-                for(int i=0;i<rows.Length;i++)rows[i]=(tasks.GetItemChecked(i)?"1":"0")+tasks.Items[i];
-                var trades=new string[barter.Items.Count];var groups=new string[trades.Length];
+                for(int i=0;i<rows.Length;i++){var t=(Item)tasks.Items[i];rows[i]=(t.done?"1":"0")+t.name;}
+                var trades=new string[barter.Items.Count];
                 for(int i=0;i<trades.Length;i++){
-                    var t=(Item)barter.Items[i];groups[i]="@"+t.category;trades[i]=(t.pinned?"1":"0")+"|"+t.count+"|"+t.total+"|"+t.name;
+                    var t=(Item)barter.Items[i];trades[i]=(t.pinned?"1":"0")+"|"+t.count+"|"+t.total+"|"+t.name;
                 }
                 using(var key=Registry.CurrentUser.CreateSubKey(prefs)){
-                    key.SetValue("Memo",memo.Text);key.SetValue("Todo",rows,RegistryValueKind.MultiString);key.SetValue("Trades",trades,RegistryValueKind.MultiString);key.SetValue("TradeCategories",groups,RegistryValueKind.MultiString);
+                    key.SetValue("Memo",memo.Text);key.SetValue("Todo",rows,RegistryValueKind.MultiString);key.SetValue("Trades",trades,RegistryValueKind.MultiString);
                 }
             }catch(Exception){title.Text="Не удалось сохранить заметки";}
         }
-        protected override void Dispose(bool disposing){if(disposing && !IsDisposed && tasks!=null)SaveNotes();base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing && !IsDisposed && tasks!=null){animate.Dispose();SaveNotes();}base.Dispose(disposing);}
     }
 
     sealed class KeysPanel:FloatPanel {
@@ -535,20 +659,28 @@ partial class Island {
             }
         }
         bool configuring;
+        // Keep the physical positions even when individual keys are disabled.
+        static readonly int[][] rows={new[]{0,1,2,3},new[]{4,5,6,7},new[]{8,13,14,15,16},new[]{10,9}};
+        bool EnabledKey(int i){return (mask&(1<<i))!=0;}
+        bool MouseShown{get{return EnabledKey(11)||EnabledKey(12);}}
+        bool ActiveRow(int[] row){
+            foreach(int i in row)if(EnabledKey(i))return true;
+            return false;
+        }
         protected override int BodyHeight{
             get{
-                int active=0;
-                foreach(int i in order)if((mask&(1<<i))!=0)active++;
-                return active==0?39:50+52*Math.Min(4,(active+3)/4);
+                int n=0;
+                foreach(var row in rows)if(ActiveRow(row))n++;
+                return Math.Max(MouseShown?176:39,n==0?39:54+51*n);
             }
         }
         protected override bool ShowWithoutActivation{get{return true;}}
         protected override CreateParams CreateParams{get{var cp=base.CreateParams;cp.ExStyle|=0x08000000;return cp;}}
         public KeysPanel():base("—",390,258){
-            title.Width=43;caps=Caption("CAPS",53,4,48,31);num=Caption("NUM",101,4,43,31);
-            Btn("⚙",145,5,36,28,ConfigureKeys);
+            title.Width=33;caps=Caption("CAPS",76,4,48,31);num=Caption("NUM",124,4,43,31);
+            Btn("⚙",171,5,36,28,ConfigureKeys);
             for(int i=0;i<counts.Length;i++)counts[i]=ToolInt("KeyTotal"+i,0);
-            Btn("Сброс",184,5,65,28,delegate{Array.Clear(counts,0,counts.Length);SaveTotals();Invalidate();});
+            Btn("Сброс",212,5,65,28,delegate{Array.Clear(counts,0,counts.Length);SaveTotals();Invalidate();});
             SetupPanel();pulse.Interval=16;pulse.Tick+=delegate{Sample();};
             VisibleChanged+=delegate{pulse.Enabled=Visible;if(Visible){ticks=0;Sample();}else SaveTotals();};
         }
@@ -577,16 +709,62 @@ partial class Island {
             base.OnPaint(e);var g=e.Graphics;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             if(Compact || mask==0)return;
             g.ScaleTransform(ratio,ratio);
-            int slot=0;
-            foreach(int i in order){
-                if((mask&(1<<i))==0)continue;
-                int cols=slot<12?4:5,w=365/cols;
-                var r=new Rectangle(13+(slot<12?slot%4:slot-12)*w,42+(slot<12?slot/4:3)*52,w-5,47);
-                slot++;
-                Fill(g,r,10,down[i]?mintInk:field);
-                Txt(g,names[i],new Rectangle(r.X,r.Y+1,r.Width,24),15,down[i]?BackColor:ink,true,1);
-                Txt(g,counts[i].ToString(),new Rectangle(r.X,r.Y+22,r.Width,22),13,down[i]?BackColor:mintInk,false,1);
+            int n=0;
+            foreach(var row in rows)if(ActiveRow(row))n++;
+            int y=46+(BodyHeight-54-51*n)/2;
+            int x=MouseShown?12:60;
+            for(int j=0;j<rows.Length;j++){
+                if(!ActiveRow(rows[j]))continue;
+                int left=x+(j==0?26:j==1?39:0);
+                foreach(int i in rows[j]){
+                    int width=i==8?60:i==10?68:i==9?198:46;
+                    if(EnabledKey(i))Keycap(g,i,new Rectangle(left,y,width,45));
+                    left+=width+6;
+                }
+                y+=51;
             }
+            if(MouseShown)DrawMouse(g,n==0?151:291,(BodyHeight+38)/2-58);
+        }
+        void Keycap(Graphics g,int i,Rectangle r){
+            bool held=down[i],move=i==1 || (i>=4 && i<=6);
+            Fill(g,r,16,Color.FromArgb(115,Color.Black));
+            r.Height-=3;
+            if(held)r.Y+=3;
+            Fill(g,r,16,held?ControlPaint.Dark(mintInk,.55f):ControlPaint.Light(BackColor,move?.22f:.10f));
+            using(var path=Round(r,16))
+            using(var p=new Pen(held?mintInk:move?Color.FromArgb(165,mintInk):Color.FromArgb(55,Color.White),1.2f))
+                g.DrawPath(p,path);
+            Txt(g,names[i],new Rectangle(r.X,r.Y+1,r.Width,23),i==8||i==9||i==10?13:16,ink,true,1);
+            CountLabel(g,i,new Rectangle(r.X+1,r.Y+22,r.Width-2,17));
+            if(i==6 || i==9)Fill(g,new Rectangle(r.X+r.Width/2-6,r.Bottom-3,12,2),1,Color.FromArgb(130,Color.White));
+        }
+        void CountLabel(Graphics g,int i,Rectangle box){
+            string value=counts[i].ToString();
+            if(value.Length>6)value=(counts[i]/1000000.0).ToString("0.#")+"M";
+            Txt(g,value,box,value.Length>5?9:11,ink,false,1);
+        }
+        void DrawMouse(Graphics g,int x,int y){
+            var shell=new Rectangle(x,y,86,116);
+            Fill(g,shell,76,field);
+            using(var path=Round(shell,76)){
+                var state=g.Save();g.SetClip(path,System.Drawing.Drawing2D.CombineMode.Intersect);
+                for(int k=0;k<2;k++){
+                    int i=11+k,left=x+k*43;
+                    if(!EnabledKey(i))continue;
+                    using(var b=new SolidBrush(down[i]?ControlPaint.Dark(mintInk,.55f):ControlPaint.Light(BackColor,.18f)))
+                        g.FillRectangle(b,left,y,43,62);
+                    var box=new Rectangle(left+(k==0?-2:2),y+18,43,21);
+                    Txt(g,names[i],box,11,ink,true,1);box.Y+=19;CountLabel(g,i,box);
+                }
+                using(var p=new Pen(BackColor,2)){
+                    g.DrawLine(p,x+43,y,x+43,y+62);g.DrawLine(p,x,y+62,x+86,y+62);
+                }
+                g.Restore(state);
+                using(var p=new Pen(Color.FromArgb(65,Color.White)))g.DrawPath(p,path);
+            }
+            Fill(g,new Rectangle(x+37,y+18,12,29),12,BackColor);
+            Fill(g,new Rectangle(x+40,y+21,6,21),6,mintInk);
+            Fill(g,new Rectangle(x+41,y+83,4,14),4,Color.FromArgb(140,mintInk));
         }
         void ReadKeys(){
             uint pid;var layout=GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(),out pid));

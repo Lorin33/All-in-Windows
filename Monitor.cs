@@ -8,6 +8,17 @@ using System.Threading;
 using Microsoft.Win32;
 
 partial class Island {
+    static void MeterSurface(Graphics g,Rectangle bounds,Color shade){
+        using(var fill=new LinearGradientBrush(bounds,ControlPaint.Light(shade,.08f),shade,85f))
+            g.FillRectangle(fill,bounds);
+    }
+    static void MeterChevron(Graphics g,int x,int y,int d,int stroke,bool reverse){
+        using(var p=new Pen(Color.FromArgb(222,225,230,245),Math.Max(1.6f,stroke))){
+            p.LineJoin=LineJoin.Round;p.StartCap=p.EndCap=LineCap.Round;
+            g.DrawLines(p,new[]{new Point(x,y-d),new Point(x+(reverse?-d:d),y),new Point(x,y+d)});
+        }
+    }
+
     // These two windows need WS_EX_LAYERED even at 100% for click-through.
     // WinForms skips initializing a fully opaque layer, leaving it invisible.
     [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h,int key,byte alpha,int flags);
@@ -312,8 +323,7 @@ partial class Island {
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             int w=Width,h=Height;
-            using(var fill=new LinearGradientBrush(ClientRectangle,ControlPaint.Light(bases[theme],.08f),bases[theme],85f))
-                g.FillRectangle(fill,ClientRectangle);
+            MeterSurface(g,ClientRectangle,bases[theme]);
             if(bubble){
                 var ring=new Rectangle(U(4),U(4),w-2*U(4)-1,h-2*U(4)-1);
                 for(int i=0;i<4;i++){
@@ -324,10 +334,7 @@ partial class Island {
                 using(var p=new Pen(Color.White,U(2))){p.LineJoin=LineJoin.Round;g.DrawLines(p,new[]{new Point(U(13),U(25)),new Point(U(19),U(25)),new Point(U(22),U(17)),new Point(U(26),U(31)),new Point(U(29),U(24)),new Point(U(35),U(24))});}
                 return;
             }
-            using(var p=new Pen(Color.FromArgb(222,225,230,245),Math.Max(1.6f,U(2)))){
-                p.LineJoin=LineJoin.Round;p.StartCap=p.EndCap=LineCap.Round;
-                g.DrawLines(p,new[]{new Point(U(10),h/2-U(5)),new Point(U(15),h/2),new Point(U(10),h/2+U(5))});
-            }
+            MeterChevron(g,U(10),h/2,U(5),U(2),false);
             Outline(g,this,U(36),Color.FromArgb(55,255,255,255));
             Txt(g,locked?"\uE72E":"\uE785",new Rectangle(w-U(25),0,U(25),h),U(14),locked?accents[0]:Color.White,false,1,"Segoe MDL2 Assets");
             using(var name=new Font("Segoe UI",U(11),FontStyle.Bold,GraphicsUnit.Pixel))

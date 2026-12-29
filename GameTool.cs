@@ -93,7 +93,7 @@ partial class Island {
             var clip=e.ClipRectangle;
             if(Zoom!=1 || extraX!=0 || extraY!=0)clip=new Rectangle(0,0,vw,vh);
             using(var pe=new PaintEventArgs(g,clip))PaintMode(pe);
-            if(!modeTimer.Enabled && (inGame || !new Rectangle(14,427,176,99).Contains(clip)))WindowButtons(g);
+            if(!modeTimer.Enabled && (inGame || !new Rectangle(14,427+navExtra,176,99).Contains(clip)))WindowButtons(g);
             g.Restore(state);
         }
         void PaintMode(PaintEventArgs e){

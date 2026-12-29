@@ -39,7 +39,7 @@ partial class Island {
             form.DrawToBitmap(b,form.ClientRectangle);b.Save(name+".png");
         }
     }
-    static void ClickTest(Form f,int x,int y){
+    static void ClickTest(Control f,int x,int y){
         IntPtr point=new IntPtr(x+(y<<16));
         SendMessageTimeout(f.Handle,0x201,new IntPtr(1),point,2,500,out pointResult);
         SendMessageTimeout(f.Handle,0x202,IntPtr.Zero,point,2,500,out pointResult);
@@ -154,6 +154,21 @@ partial class Island {
                     bitmap.Save("solid.png");
                 }
                 string sample=Directory.CreateDirectory(Path.Combine(UserDesktop,"Sample")).FullName;
+                string external=Directory.CreateDirectory(Path.Combine(Directory.GetCurrentDirectory(),"DriveFolder")).FullName;
+                string testLink=Path.Combine(UserDesktop,"DriveFolder.lnk");
+                object shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                Func<object> readShortcut=delegate{return LinkCall(shell,"CreateShortcut",BindingFlags.InvokeMethod,testLink);};
+                var shortcut=readShortcut();
+                LinkCall(shortcut,"TargetPath",BindingFlags.SetProperty,external);
+                LinkCall(shortcut,"Save",BindingFlags.InvokeMethod);
+                string originalIcon=ReadLink(readShortcut(),"IconLocation");
+                StyleLinks(false,2,100,null);
+                var targets=new System.Collections.Generic.Dictionary<string,string>();
+                StyleLinks(false,2,100,targets);
+                Check(targets.ContainsKey("DriveFolder") && targets["DriveFolder"]==external && ReadLink(readShortcut(),"IconLocation").Contains("folder-solid-2-100.ico"),"Style desktop link to external folder");
+                StyleLinks(true,0,0,null);
+                Check(ReadLink(readShortcut(),"IconLocation")==originalIcon && !File.Exists(Path.Combine(external,"desktop.ini")),"Restore shortcut without modifying target");
+                File.Delete(testLink);
                 string ini=Path.Combine(sample,"desktop.ini");
                 string art=FolderIcon(0,100);
                 Check(ConfigureFolder(sample,art) && (File.GetAttributes(ini)&FileAttributes.Hidden)!=0,"Hidden desktop.ini");
@@ -199,6 +214,7 @@ partial class Island {
                 Check(startButton.Left==210 && searchBox.Left==258 && viewButton.Left==602 && app.ReadPrefix(strip.Handle,rect,rect.Left+440)==440,"Keep full search group together after move");
                 app.RestoreButtons();Pump(50);
                 Check(startButton.Left==0 && searchBox.Left==48 && viewButton.Left==392,"Restore native search group");
+                Check(PrefixMode("SearchPane","",330,40)==1 && PrefixMode("Windows.UI.Input.InputSite.WindowClass","",330,40)==1,"Wide search hosts");
                 Check(PrefixMode("TrayButton","Поиск",48,40)==0 && PrefixMode("TrayButton","Поиск",344,40)==1 &&
                       PrefixMode("TrayButton","Task View",48,40)==2 && PrefixMode("TrayButton","Cortana",48,40)==0,"Keep small search and unrelated buttons");
                 searchBox.Text="Поиск";viewButton.Text="Представление задач";
@@ -265,6 +281,18 @@ partial class Island {
                 }
                 app.fullScreen=false;app.PlaceQuick(bar,area.Left+450);Pump(45);
                 Check(app.quick.Visible && bar.Contains(app.quick.Bounds),"Restore quick links with taskbar");
+                using(var edge=new Form{FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=bar}){
+                    var original=app.current;var prior=app.paused;
+                    app.current=edge.Handle;app.paused=true;app.autoHideBar=true;
+                    int y=app.quick.Top;
+                    app.FollowBar();edge.Top=bar.Top+38;app.FollowBar();
+                    Check(!app.quick.Visible,"Hidden slide");
+                    edge.Top=bar.Top+21;app.FollowBar();
+                    Check(app.quick.Visible && app.quick.Top==y+21,"Partial slide reveal");
+                    edge.Top=bar.Top+30;app.FollowBar();edge.Top=bar.Top;app.FollowBar();
+                    Check(app.quick.Top==y,"Slide reversal without drift");
+                    app.current=original;app.paused=prior;app.autoHideBar=false;
+                }
                 app.shellOpen=true;
                 var hit=app.quick.PointToScreen(new Point(20,20));
                 app.focus=sim.Handle;
@@ -404,6 +432,10 @@ partial class Island {
                 Snap(m,"locked");m.locked=false;m.Apply();
                 using(var form=new Home(app,0)){
                     form.Show();Pump(100);
+                    ClickTest(form,360,310);Pump(80);
+                    Check(app.autoHideBar && app.Read("HideTaskbar",0,0,1)==1,"Hide taskbar and persist");
+                    ClickTest(form,360,310);Pump(80);
+                    Check(!app.autoHideBar && app.Read("HideTaskbar",1,0,1)==0,"Pin taskbar and persist");
                     int paints=0;
                     form.Invalidated+=delegate(object sender,InvalidateEventArgs ev){if(ev.InvalidRect.Width>=800)paints++;};
                     var elapsed=Stopwatch.StartNew();
@@ -424,6 +456,15 @@ partial class Island {
                     Check(form.Text=="All in Windows · WinTool","Windows mode on startup");
                     Snap(form,"windows");
                     form.SelectTab(6);Pump(260);Snap(form,"utilities");
+                    bool styled=false;
+                    form.BeginInvoke((Action)delegate{
+                        foreach(Form dialog in Application.OpenForms)if(dialog.Modal && dialog.Owner==form){
+                            foreach(Control c in dialog.Controls)if(c is TrackBar)((TrackBar)c).Value=81;
+                            styled=true;dialog.DialogResult=DialogResult.OK;return;
+                        }
+                    });
+                    ClickTest(form,588,117);Pump(60);
+                    Check(styled && ToolInt("ВремяOpacity",0)==81 && ToolInt("Заметки и задачиOpacity",0)==0,"Independent utility appearance");
                     ClickTest(form,640,426);Pump(50);
                     var bind=typeof(Home).GetMethod("BindKey",BindingFlags.NonPublic|BindingFlags.Instance);
                     bind.Invoke(form,new object[]{Keys.Control|Keys.F3});
@@ -442,7 +483,7 @@ partial class Island {
                         ClickTest(form,690,115+60*i);Pump(50);
                         Check(!app.toolsHub.windows[i].Visible,"Tool hides "+i);
                     }
-                    keyPanel.Show();
+                    keyPanel.Show();Pump(60);Snap(keyPanel,"keyboard");
                     TestDialog(keyPanel,"⚙",delegate(Form editor){
                         PressWidget(editor,"Z");PressWidget(editor,"V");PressWidget(editor,"Сохранить");
                     });
@@ -469,40 +510,30 @@ partial class Island {
                     Check(watches[1].ElapsedTicks==0 && watches[2].ElapsedTicks==0,"Timer and stopwatch reset independently");clock.Hide();
                     using(var sampleNotes=new NotesPanel()){
                         sampleNotes.Show();
-                        foreach(Control c in sampleNotes.Controls)if(c is Button && c.Text=="Бартер")((Button)c).PerformClick();
-                        foreach(Control c in sampleNotes.Controls){
-                            if(c is TextBox && !((TextBox)c).Multiline)c.Text="Провода";
-                            if(c is NumericUpDown)((NumericUpDown)c).Value=4;
-                        }
-                        foreach(var caption in new[]{"Добавить","+","Закрепить"})
-                            foreach(Control c in sampleNotes.Controls)if(c is Button && c.Text==caption)((Button)c).PerformClick();
-                        TestDialog(sampleNotes,"Количество и категория",delegate(Form editor){
-                            foreach(Control c in editor.Controls){
-                                if(c is ComboBox)c.Text="Материалы";
-                                if(c is NumericUpDown)((NumericUpDown)c).Value=2;
-                            }
-                            PressWidget(editor,"Прибавить");
-                        });
-                        foreach(Control c in sampleNotes.Controls)if(c is ListBox && !(c is CheckedListBox))Check(((NotesPanel.Item)((ListBox)c).Items[0]).count==3,"Add exact trade quantity");
-                        Pump(80);Snap(sampleNotes,"barter");
-                        TestDialog(sampleNotes,"Количество и категория",delegate(Form editor){
-                            foreach(Control c in editor.Controls)if(c is NumericUpDown)((NumericUpDown)c).Value=1;
-                            PressWidget(editor,"Установить");
-                        });
-                        foreach(Control c in sampleNotes.Controls){
-                            if(c is TextBox && ((TextBox)c).Multiline)c.Text="Проверка";
-                            if(c is CheckedListBox)((CheckedListBox)c).Items.Add("Готово",true);
-                        }
+                        PressWidget(sampleNotes,"Чек-лист");
+                        sampleNotes.Controls["name"].Text="Проверить снаряжение";PressWidget(sampleNotes,"Добавить");
+                        sampleNotes.Controls["name"].Text="Собрать аптечку";PressWidget(sampleNotes,"Добавить");
+                        var todo=(ListBox)sampleNotes.Controls["tasks"];
+                        ClickTest(todo,24,21);Check(((NotesPanel.Item)todo.Items[0]).done,"Click task island");
+                        Pump(250);Snap(sampleNotes,"checklist");
+                        PressWidget(sampleNotes,"Бартер");
+                        var inputName=sampleNotes.Controls["name"];inputName.Text="Папоротник";
+                        sampleNotes.Controls["goal"].Text="800";PressWidget(sampleNotes,"Добавить");
+                        sampleNotes.Controls["amount"].Text="124";PressWidget(sampleNotes,"+");PressWidget(sampleNotes,"Закрепить");
+                        var trade=(NotesPanel.Item)((ListBox)sampleNotes.Controls["barter"]).Items[0];
+                        sampleNotes.Controls["discount"].Text="15";
+                        Check(trade.Target(15)==680 && trade.Target(0)==800 && trade.count==124,"Discount and original quantity");
+                        sampleNotes.Controls["amount"].Text="24";PressWidget(sampleNotes,"−");
+                        Check(trade.count==100,"Subtract typed quantity");
+                        inputName.Text="Провода";sampleNotes.Controls["goal"].Text="7";PressWidget(sampleNotes,"Добавить");
+                        Pump(240);Snap(sampleNotes,"barter");
+                        foreach(Control c in sampleNotes.Controls)if(c is TextBox && ((TextBox)c).Multiline)c.Text="Проверка";
                     }
                     using(var savedNotes=new NotesPanel()){
-                        foreach(Control c in savedNotes.Controls){
-                            if(c is ListBox && !(c is CheckedListBox)){
-                                var trade=(NotesPanel.Item)((ListBox)c).Items[0];
-                                Check(trade.category=="Материалы" && trade.pinned && trade.count==1 && trade.total==4,"Barter progress and pin restored");
-                            }
-                            if(c is TextBox && ((TextBox)c).Multiline)Check(c.Text=="Проверка","Memo restored");
-                            if(c is CheckedListBox)Check(((CheckedListBox)c).CheckedItems.Count==1,"Checked task restored");
-                        }
+                        var trade=(NotesPanel.Item)((ListBox)savedNotes.Controls["barter"]).Items[0];
+                        Check(trade.pinned && trade.count==100 && trade.total==800 && savedNotes.Controls["discount"].Text=="15","Barter progress and discount restored");
+                        Check(((NotesPanel.Item)((ListBox)savedNotes.Controls["tasks"]).Items[0]).done,"Checked task restored");
+                        foreach(Control c in savedNotes.Controls)if(c is TextBox && ((TextBox)c).Multiline)Check(c.Text=="Проверка","Memo restored");
                     }
                     Check(AreaPicker.Box(new Point(120,80),new Point(-1,20),new Rectangle(0,0,150,90))==new Rectangle(0,20,120,60),"Area selection reverse and clip");
                     form.SelectTab(0);Pump(260);
@@ -552,11 +583,11 @@ partial class Island {
                     Check(form.Bounds==Screen.FromControl(form).Bounds,"Full screen bounds");Snap(form,"full");
                     expand.Invoke(form,new object[]{true});Pump(90);
                     Check(form.Bounds==oldBounds,"Leave full screen");
-                    form.SelectTab(7);Pump(260);Snap(form,"app");
-                    form.ClientSize=new Size(810,900);Pump(80);Snap(form,"tall");form.Bounds=oldBounds;Pump(80);
+                    form.SelectTab(7);Pump(260);Snap(form,"app");form.SelectTab(8);Pump(320);Snap(form,"project");form.SelectTab(7);Pump(300);
+                    form.ClientSize=new Size(810,900);Pump(580);Snap(form,"tall");Check((int)typeof(Home).GetField("navExtra",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form)>220,"Tall sidebar fills available height");form.Bounds=oldBounds;Pump(80);
                     form.SelectTab(4);Pump(280);Snap(form,"folders");
                     form.SelectTab(0);Pump(280);
-                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.43")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
+                    Check(ReleaseVersion("v1.10.8")<RunningVersion && ReleaseVersion("1.10.49")==RunningVersion && ReleaseVersion("v1.11.0")>RunningVersion && ReleaseVersion("v1.11.0-beta")==null,"Numeric stable releases");
                     app.latest=ReleaseVersion("v1.11.0");app.updateStatus="Доступна версия 1.11.0";
                     Check(app.Outdated,"Outdated label");
                     foreach(int i in new[]{0,1,4,6,5}){

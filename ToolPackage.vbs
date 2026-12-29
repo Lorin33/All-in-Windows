@@ -95,7 +95,7 @@ si.Property(2)="Installation Database"
 si.Property(3)="All in Windows " & version
 si.Property(4)="Lorin"
 si.Property(7)="Intel;1033"
-si.Property(9)="{0425D590-2F5A-4713-B188-C393837BA8B4}"
+si.Property(9)="{BDA3F4A0-0C12-4A8C-AAAD-573011580908}"
 si.Property(14)=200
 si.Property(15)=10
 si.Persist

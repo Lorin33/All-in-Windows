@@ -98,7 +98,7 @@ partial class Island {
             if(brand.Contains(pointer)){ToggleMode();return;}
             if(modeTimer.Enabled)return;
             if(!inGame && tab==3 && app.testingFlow && pointer.X>=210 && pointer.Y>=80)return;
-            if(!inGame && pointer.X>=191 && pointer.X<204 && pointer.Y>=127 && pointer.Y<127+navHeight){
+            if(!inGame && maxScroll>0 && pointer.X>=191 && pointer.X<204 && pointer.Y>=127 && pointer.Y<127+navHeight){
                 scrollDrag=true;scrollOffset=Thumb.Contains(pointer)?pointer.Y-Thumb.Y:Thumb.Height/2;Capture=true;ScrollNav(pointer.Y);return;
             }
             var action=Find(pointer);
@@ -177,18 +177,23 @@ partial class Island {
         void SyncTimers(){
             bool showing=Visible && WindowState!=FormWindowState.Minimized && !inGame && !modeTimer.Enabled;
             refresh.Enabled=showing;
-            frames.Enabled=showing && (!HideAd || switching || popup!=null);
+            frames.Enabled=showing && (navExtra!=extraY || !HideAd || switching || popup!=null);
         }
         void InitMotion(){
             VisibleChanged+=delegate{SyncTimers();};Resize+=delegate{SyncTimers();};
             if(!HideAd)LoadBanner();
             frames.Tick+=delegate{
                 if(!Visible || WindowState==FormWindowState.Minimized)return;
-                bool animating=switching || (popup!=null && popup.age.ElapsedMilliseconds<200);
+                if(navExtra!=extraY){
+                    int diff=extraY-navExtra;
+                    navExtra+=reduced || Math.Abs(diff)<3?diff:(int)Math.Round(diff*.36);
+                    SeeTab();Invalidate();
+                }
+                bool animating=navExtra!=extraY || switching || (popup!=null && popup.age.ElapsedMilliseconds<200);
                 frames.Interval=quiet?65:animating?15:33;
                 if(animating)Invalidate();
                 else if(HideAd)frames.Stop();
-                else if(paintedFrame!=BannerIndex)Invalidate(Rectangle.Ceiling(new RectangleF(14*Zoom,427*Zoom,176*Zoom,99*Zoom)));
+                else if(paintedFrame!=BannerIndex)Invalidate(Rectangle.Ceiling(new RectangleF(14*Zoom,(427+navExtra)*Zoom,176*Zoom,99*Zoom)));
             };
             Deactivate+=delegate{EndBind();popup=null;Invalidate();};
         }
@@ -213,7 +218,7 @@ partial class Island {
                     banner[index]=img;compressed[index]=null;
                 }
             }
-            g.DrawImage(banner[index],14,427,176,99);
+            g.DrawImage(banner[index],14,427+navExtra,176,99);
         }
         void Choose(int n){
             var p=popup;popup=null;
@@ -314,13 +319,14 @@ partial class Island {
         }
         void PaintWindows(PaintEventArgs e){
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            if(new Rectangle(14,427,176,99).Contains(e.ClipRectangle)){PaintBanner(g);return;}
+            if(new Rectangle(14,427+navExtra,176,99).Contains(e.ClipRectangle)){PaintBanner(g);return;}
             long now=loop.ElapsedMilliseconds;
             switchStep=1-Math.Exp(-(switching?Math.Min(80,now-lastSwitchFrame):16)/54.0);
             lastSwitchFrame=now;
             switching=false;hits.Clear();g.Clear(bg);using(var brush=new SolidBrush(side))g.FillRectangle(brush,0,0,204,vh+extraY);
             PaintBrand(g,false);
             Txt(g,"НАСТРОЙКИ",new Rectangle(24,91,170,28),12,muted,true);
+            if(navExtra>extraY){navExtra=extraY;SeeTab();}
             var navState=g.Save();g.SetClip(new Rectangle(0,127,204,navHeight));
             Fill(g,new Rectangle(13,127-scroll+(int)(nav*57),178,48),13,C(0x25403f));
             for(int i=0;i<tabs.Length;i++){
@@ -335,11 +341,13 @@ partial class Island {
             }
             if(maxScroll>0){Fill(g,new Rectangle(196,127,4,navHeight),2,C(0x282f3e));Fill(g,Thumb,2,C(0x586579));}
             g.Restore(navState);
-            if(!HideAd){PaintBanner(g);Hit(new Rectangle(14,427,176,99),SponsorLink);}
+            if(!HideAd){PaintBanner(g);Hit(new Rectangle(14,427+navExtra,176,99),SponsorLink);}
+            var footer=g.Save();g.TranslateTransform(0,navExtra);
             Fill(g,new Rectangle(22,548,9,9),5,app.paused?C(0xffbf7c):mint);
             Txt(g,app.paused?"Панель на паузе":"Панель активна",new Rectangle(37,536,160,32),14,white);
             Txt(g,"WinTool   /   "+RunningVersion.ToString(3),new Rectangle(20,566,163,24),13,muted);
             if(app.Outdated)Txt(g,"Старая версия",new Rectangle(20,587,165,22),13,C(0xffc279),true);
+            g.Restore(footer);
             Txt(g,tabs[tab],new Rectangle(232+extraX/2,19+extraY/2,440,48),28,white,true);
             var content=g.Save();g.TranslateTransform(extraX/2,extraY/2);
             var st=g.Save();g.SetClip(new Rectangle(210,73,609,544));g.TranslateTransform(0,dy);
@@ -384,7 +392,9 @@ partial class Island {
             Toggle(g,506,205,271,"Только основной экран",app.single,delegate{app.single=!app.single;app.Save();});
             Toggle(g,248,248,252,"Прозрачная панель",app.clearPanel,delegate{app.clearPanel=!app.clearPanel;app.Save();});
             Toggle(g,506,248,271,"Системные значки",app.groupTray,delegate{app.groupTray=!app.groupTray;app.Save();});
-            Toggle(g,248,290,529,"Автозапуск",auto,SetAuto);
+            Button(g,250,294,220,app.autoHideBar?"Закрепить панель":"Скрывать панель",app.ChangeAutoHide,true,36);
+            Txt(g,app.paused?"Применится после паузы":app.autoHideBar?"Для показа подведите мышь к краю":"Окна займут всю высоту экрана",
+                new Rectangle(485,292,294,40),14,muted);
             Section(g,358,243);
             Toggle(g,248,366,224,"Фон островков",app.background,delegate{app.background=!app.background;app.Save();});
             Palette(g,505,370,256,app.tint,delegate(int i){app.tint=i;app.Save();});
@@ -427,8 +437,9 @@ partial class Island {
         bool scrollDrag;
         int scrollOffset;
         bool reduced,quiet,closeToTray;
-        bool HideAd{get{return Sponsored(catalog);}}
-        int navHeight{get{return HideAd?405:293;}}
+        bool HideAd{get{return tab==7 || Sponsored(catalog);}}
+        int navExtra;
+        int navHeight{get{return (HideAd?405:293)+navExtra;}}
         int maxScroll{get{return Math.Max(0,tabs.Length*57-9-navHeight);}}
         Rectangle Thumb{
             get{int h=navHeight*navHeight/(tabs.Length*57-9);
@@ -532,14 +543,10 @@ partial class Island {
             Txt(g,app.updateStatus??"Проверка обновлений",new Rectangle(256,373,286,36),13,app.Outdated?mint:muted);
             Button(g,actionX,373,actionWidth,app.updateBusy?"Проверяю…":app.Outdated && !app.updated?"Обновить":"Проверить",delegate{app.CheckReleases(app.Outdated);});
             Button(g,234,430,558,"Выйти и вернуть панель",app.Quit);
-            Section(g,478,61);
-            Txt(g,"Спонсор проекта",new Rectangle(256,481,277,25),13,muted);
-            Txt(g,"21VPN",new Rectangle(256,500,258,32),19,white,true);
-            Button(g,actionX,490,actionWidth,"Открыть в Telegram",SponsorLink);
-            Section(g,548,66);
-            Txt(g,installedCopy?"Удаление All in Windows":"Сброс All in Windows",new Rectangle(256,549,290,31),16,C(0xff9fa9),true);
-            Txt(g,installedCopy?"Будут удалены ярлыки и настройки.":"Будут удалены настройки приложения.",new Rectangle(256,576,286,30),14,muted);
-            Button(g,actionX,562,actionWidth,installedCopy?"Удалить All in Windows…":"Сбросить и выйти…",app.Uninstall);
+            Section(g,478,66);
+            Txt(g,installedCopy?"Удаление All in Windows":"Сброс All in Windows",new Rectangle(256,479,290,31),16,C(0xff9fa9),true);
+            Txt(g,installedCopy?"Будут удалены ярлыки и настройки.":"Будут удалены настройки приложения.",new Rectangle(256,506,286,30),14,muted);
+            Button(g,actionX,492,actionWidth,installedCopy?"Удалить All in Windows…":"Сбросить и выйти…",app.Uninstall);
         }
         const string bot="https://t.me/DvaOdinVPN_bot?start=ad_laPe7RRj";
         void SponsorLink(){
@@ -606,12 +613,16 @@ partial class Island {
             Txt(g,"Поддерживаемые интеграции",new Rectangle(257,290,400,32),17,white,true);
             Txt(g,"GitHub",new Rectangle(661,290,101,32),13,muted,false,2);
             Integration(g,324,"Zapret","Flowseal/zapret-discord-youtube",null,mint);
-            Section(g,409,174);
-            Txt(g,"Связь с разработчиками",new Rectangle(257,423,264,32),17,white,true);
-            Txt(g,"Нажмите на ник, чтобы скопировать",new Rectangle(511,423,254,32),12,muted,false,2);
-            Contact(g,464,"Discord","lorin33",mint);
-            Fill(g,new Rectangle(260,513,504,1),1,C(0x343b4b));
-            Contact(g,525,"Telegram","@tapokhd",accents[1]);
+            Section(g,409,134);
+            Txt(g,"Связь с разработчиками",new Rectangle(257,415,264,32),17,white,true);
+            Txt(g,"Нажмите на ник, чтобы скопировать",new Rectangle(511,415,254,32),12,muted,false,2);
+            Contact(g,449,"Discord","lorin33",mint);
+            Fill(g,new Rectangle(260,491,504,1),1,C(0x343b4b));
+            Contact(g,496,"Telegram","@tapokhd",accents[1]);
+            Section(g,553,60);
+            Txt(g,"Спонсор проекта",new Rectangle(256,557,277,22),13,muted);
+            Txt(g,"21VPN",new Rectangle(256,576,258,30),19,white,true);
+            Button(g,555,564,218,"Открыть в Telegram",SponsorLink);
         }
         Catalog catalog;
         int provider,server;

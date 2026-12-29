@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyCompany("Lorin")]
 [assembly:System.Reflection.AssemblyProduct("All in Windows")]
 [assembly:System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly:System.Reflection.AssemblyVersion("1.10.43.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.10.43.0")]
+[assembly:System.Reflection.AssemblyVersion("1.10.49.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.10.49.0")]
 
 partial class Island : Form {
     static IntPtr zero=IntPtr.Zero;
@@ -517,7 +517,7 @@ partial class Island : Form {
         if(!folded && (overflowOpen || reveal>=1))ReleaseClip();
         else ClipTray(h,exposed,tr.Height,tr.Width,button);
         if(tr.Left!=trayX || GetWindow(h,3)!=zero)
-            SetWindowPos(h,zero,trayPin,tr.Top-r.Top,0,0,0x4011);
+            SetWindowPos(h,zero,trayPin,LocalTop(h),0,0,0x4011);
         if(trayRefresh>0){
             trayRefresh--;
             RedrawWindow(h,zero,zero,0x485); // invalidate, erase, frame and all children
@@ -620,6 +620,7 @@ partial class Island : Form {
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     public Island(EventWaitHandle signal,EventWaitHandle show){
         open=show;stop=signal;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
+        autoHideBar=Read("HideTaskbar",0,0,1)!=0;
         centered=Read("CenterIcons",1,0,1)!=0;
         background=Read("Background",1,0,1)!=0;single=Read("Single",1,0,1)!=0;
         clearPanel=Read("ClearPanel",1,0,1)!=0;
@@ -633,7 +634,9 @@ partial class Island : Form {
         StartPosition=FormStartPosition.Manual;BackColor=colors[tint];Opacity=alpha/100.0;
         var menu=new ContextMenuStrip();
         pause=new ToolStripMenuItem("Пауза"){CheckOnClick=true};
-        pause.CheckedChanged+=delegate{paused=pause.Checked;if(paused){RestoreWindows();}else{searchCheck.Reset();Tick();}};
+        pause.CheckedChanged+=delegate{paused=pause.Checked;if(paused){RestoreWindows();}else{searchCheck.Reset();AutoHideState(autoHideBar);Tick();}};
+        var hideItem=menu.Items.Add("Скрывать панель задач",null,delegate{ChangeAutoHide();});
+        menu.Opening+=delegate{hideItem.Text=autoHideBar?"Закрепить панель задач":"Скрывать панель задач";hideItem.Enabled=!paused;};
         music=new Music(this);monitor=new PerfIsland(this);monitor.AddMenu(menu);
         menu.Items.Add("Музыкальный плеер",null,delegate{Go(5);});
         toolsHub=new ToolsHub();toolsHub.Init(this);menu.Items.Add("Утилиты",null,delegate{Go(6);});
@@ -644,6 +647,7 @@ partial class Island : Form {
         tray.DoubleClick+=delegate{Settings();};
         autoUpdate=Read("AutoUpdate",0,0,1)!=0;
         timer.Interval=Read("Economy",0,0,1)!=0?65:40;timer.Tick+=Pulse;timer.Start();
+        SetSearchIcon(true,true);searchCheck.Restart();
     }
     bool updating,topBand,shellOpen;
     static bool IsShellUI(IntPtr h){
@@ -773,6 +777,8 @@ partial class Island : Form {
     }
     void OnLocation(IntPtr hook,uint code,IntPtr h,int obj,int child,uint thread,uint time){
         if(hook!=locationHook || paused || updating || h==zero || obj!=0 || child!=0)return;
+        if(autoHideBar && slide!=null && pinnedPrefix.ContainsKey(h)){AlignOne(h,current,Rect(current).Left+pinnedPrefix[h]);return;}
+        if(autoHideBar && (h==current || slide!=null)){if(!FollowBar())AlignGroup();return;}
         if(h==pinnedList || h==listParent)spanAge.Reset();
         if(h==nativeTray && trayPin>0)AlignOne(h,current,Rect(current).Left+trayPin);
         if(prefixRegions.ContainsKey(h))MaskPrefix(h);
@@ -786,12 +792,18 @@ partial class Island : Form {
         foreach(var button in pinnedPrefix)AlignOne(button.Key,current,r.Left+button.Value);
         AlignOne(pinnedList,listParent,r.Left+listX);
     }
+    [DllImport("user32.dll")] static extern int MapWindowPoints(IntPtr from,IntPtr to,ref Point point,uint count);
+    static int LocalTop(IntPtr h){
+        var pt=Point.Empty;
+        MapWindowPoints(h,GetParent(h),ref pt,1);
+        return pt.Y;
+    }
     static void AlignOne(IntPtr h,IntPtr parent,int x){
         if(h==zero || !IsWindowVisible(h) || GetParent(h)!=parent)return;
         var bounds=Rect(h);
         if(bounds.Left==x || bounds.Width<=0)return;
         var p=Rect(parent);
-        if(x<p.Right && (x>=p.Left || x+bounds.Width<=p.Left))SetWindowPos(h,zero,x-p.Left,bounds.Top-p.Top,0,0,0x4015);
+        if(x<p.Right && (x>=p.Left || x+bounds.Width<=p.Left))SetWindowPos(h,zero,x-p.Left,LocalTop(h),0,0,0x4015);
     }
 #if WINTOOL_TEST
     static readonly string searchSettings=prefs+@"\SearchTest";
@@ -799,7 +811,7 @@ partial class Island : Form {
     const string searchSettings=@"Software\Microsoft\Windows\CurrentVersion\Search";
 #endif
     const string searchMode="SearchboxTaskbarMode", savedSearch="OriginalSearchMode";
-    static void SetSearchIcon(bool enable){
+    static void SetSearchIcon(bool enable,bool refresh=false){
         try{
             using(var settings=Registry.CurrentUser.CreateSubKey(searchSettings))
             using(var saved=Registry.CurrentUser.CreateSubKey(prefs)){
@@ -807,8 +819,8 @@ partial class Island : Form {
                 if(enable){
                     if(old!=null && !(old is int))return;
                     if(backup==null)saved.SetValue(savedSearch,old??-1);
-                    if(Object.Equals(old,1))return;
-                    settings.SetValue(searchMode,1,RegistryValueKind.DWord);
+                    if(!Object.Equals(old,1))settings.SetValue(searchMode,1,RegistryValueKind.DWord);
+                    else if(!refresh)return;
                 }else{
                     if(!(backup is int))return;
                     if(Object.Equals(old,backup)){saved.DeleteValue(savedSearch,false);return;}
@@ -820,9 +832,11 @@ partial class Island : Form {
 #if !WINTOOL_TEST
             var bar=Child(zero,"Shell_TrayWnd");
             if(bar!=zero){
-                IntPtr result,topic=Marshal.StringToHGlobalUni("TraySettings");
-                try{NotifySearch(bar,0x1a,zero,topic,2,350,out result);}
-                finally{Marshal.FreeHGlobal(topic);}
+                foreach(string section in new[]{searchSettings,"TraySettings"}){
+                    IntPtr result,topic=Marshal.StringToHGlobalUni(section);
+                    try{NotifySearch(bar,0x1a,zero,topic,2,350,out result);}
+                    finally{Marshal.FreeHGlobal(topic);}
+                }
             }
 #endif
         }catch(UnauthorizedAccessException){}catch(System.IO.IOException){}catch(System.Security.SecurityException){}
@@ -854,7 +868,11 @@ partial class Island : Form {
         ExtrasTick();
         if(open.WaitOne(0))Settings();
         if(paused)return;
-        if(!searchCheck.IsRunning || searchCheck.ElapsedMilliseconds>=1500){SetSearchIcon(true);searchCheck.Restart();}
+
+        if(FollowBar())return;
+        if(!searchCheck.IsRunning || searchCheck.ElapsedMilliseconds>=(wideSearch==zero?15000:3000)){
+            SetSearchIcon(true,wideSearch!=zero);searchCheck.Restart();
+        }
         if(HoldLayout()){AlignGroup();return;}
         if(folded || trayFocused || cycle==0)CheckTrayFocus();
         if(shellOpen || locationHook==zero || cycle==0)AlignGroup();
@@ -872,9 +890,10 @@ partial class Island : Form {
     void MoveButton(IntPtr h,Rectangle parent,int left){
         var r=Rect(h);int old=r.Left-parent.Left;
         RememberButton(h);
-        if(old!=left)SetWindowPos(h,zero,left,r.Top-parent.Top,0,0,0x4015);
+        if(old!=left)SetWindowPos(h,zero,left,LocalTop(h),0,0,0x4015);
     }
     public void Restore(){
+        slide=null;lastBarY=int.MinValue;
         if(locationHook!=zero){UnhookWinEvent(locationHook);locationHook=zero;}
         foreach(var h in new List<IntPtr>(prefixRegions.Keys))ReleasePrefixMask(h);
         magnifier.Hide();collapsed.Clear();wideSearch=zero;glassX=-1;
@@ -897,7 +916,7 @@ partial class Island : Form {
     void RestoreWindows(){
         var bar=current;
         try{Restore();}finally{
-            SetSearchIcon(false);
+            AutoHideState(false);SetSearchIcon(false);
 #if !WINTOOL_TEST
             // Search settings can recreate Start. Reacquire it after shell layout.
             for(int i=0;i<4 && bar!=zero && bar==Child(zero,"Shell_TrayWnd");i++){
@@ -995,7 +1014,7 @@ partial class Island : Form {
         if(cls=="TaskViewButton" || name.StartsWith("Представление задач",StringComparison.OrdinalIgnoreCase) ||
            name.StartsWith("Просмотр задач",StringComparison.OrdinalIgnoreCase) ||
            name.StartsWith("Task View",StringComparison.OrdinalIgnoreCase))return 2;
-        if(width>unit*2 && (cls=="Windows.UI.Composition.DesktopWindowContentBridge" || cls=="TrayButton" || cls=="TrayDummySearchControl" || cls=="SearchBox" ||
+        if(width>unit*2 && (cls=="SearchPane" || cls=="Windows.UI.Input.InputSite.WindowClass" || cls=="Windows.UI.Composition.DesktopWindowContentBridge" || cls=="TrayButton" || cls=="TrayDummySearchControl" || cls=="SearchBox" ||
             cls=="SearchBoxControl" || name.StartsWith("Поиск",StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith("Search",StringComparison.OrdinalIgnoreCase)))return 1;
         return 0;
@@ -1019,7 +1038,7 @@ partial class Island : Form {
         return width-removedWidth;
     }
     void PlaceSearch(Rectangle r,IntPtr bar){
-        if(glassX<0 || fullScreen || !IsWindowVisible(wideSearch)){magnifier.Hide();return;}
+        if(glassX<0 || (fullScreen && !shellOpen) || !IsWindowVisible(wideSearch)){magnifier.Hide();return;}
         int size=Math.Min(glassWidth,r.Height)-Math.Max(4,r.Height/6);
         magnifier.iconScale=iconScale;
         magnifier.Place(new Rectangle(r.Left+glassX+(glassWidth-size)/2,r.Top+(r.Height-size)/2,size,size),
@@ -1034,7 +1053,7 @@ partial class Island : Form {
             if(bounds.Width<=0 || bounds.Height<=0)continue;
             string cls=GetClass(h);
             if(cls=="ReBarWindow32" || cls=="TrayNotifyWnd" || cls=="DynamicContent2")continue;
-            bool known=cls=="Start" || cls=="TrayButton" || cls=="SearchBox" ||
+            bool known=cls=="SearchPane" || cls=="Windows.UI.Input.InputSite.WindowClass" || cls=="Windows.UI.Composition.DesktopWindowContentBridge" || cls=="Start" || cls=="TrayButton" || cls=="SearchBox" ||
                 cls=="SearchBoxControl" || cls=="TrayDummySearchControl" || cls=="CortanaButton";
             if(!known && !pinnedPrefix.ContainsKey(h) &&
                (bounds.Left<r.Left || bounds.Right>boundary+2 || bounds.Height<r.Height/2))continue;
@@ -1047,10 +1066,11 @@ partial class Island : Form {
     }
     void Arrange(){
         var bar=Child(zero,"Shell_TrayWnd");
-        if(bar!=current){if(current!=zero)Restore();current=bar;}
+        if(bar!=current){if(current!=zero)Restore();current=bar;lastBarY=int.MinValue;if(bar!=zero){SetSearchIcon(true,true);AutoHideState(autoHideBar);}}
         fullScreen=CoversScreen(GetForegroundWindow());
         if(bar==zero || !IsWindowVisible(bar)){quick.Hide();magnifier.Hide();HideChip();tileMask.Hide();Hide();return;}
         var r=Rect(bar);var screen=Screen.FromHandle(bar).Bounds;
+        if(autoHideBar && FollowBar())return;
         if(r.Width<r.Height || r.Height<10 || r.Bottom>screen.Bottom+2){quick.Hide();magnifier.Hide();HideChip();tileMask.Hide();Hide();return;}
         // Explorer can report an empty button list during activation. Restore immediately.
         if(!fullScreen && !quick.Visible && lastQuickBar==r)quick.Place(r,lastQuickRight);
@@ -1080,9 +1100,10 @@ partial class Island : Form {
         int total=prefix+width;
         if(total!=lastTotal && lastTotal>0 && pendingTotal!=total){pendingTotal=total;return;}
         pendingTotal=0;lastTotal=total;
-        int gap=(background && alpha>0?pad:6)+Math.Max(8,r.Height/4);
+        int islandPad=pad+5;
+        int gap=(background && alpha>0?islandPad:6)+Math.Max(8,r.Height/4);
         int links=quick.RequiredWidth(r.Height);
-        int reserve=links==0?(background?pad:0):links+gap+4;
+        int reserve=links==0?(background?islandPad:0):links+gap+4;
         if(nativeStrip)reserve+=parent.Left-r.Left;
         int left=GroupLeft(r,parent,prefix,width,reserve,centered);
         int pos=Math.Max(0,left+prefix-parent.Left);
@@ -1099,13 +1120,13 @@ partial class Island : Form {
         var slot=r;
         if(nativeStrip){slot.X=parent.Left;slot.Width=r.Right-slot.X;}
         PlaceQuick(slot,left-gap);
-        ArrangeTray(bar,r,left+total+(background && alpha>0?pad:6),false);
+        ArrangeTray(bar,r,left+total+(background && alpha>0?islandPad:6),false);
         if(!background || alpha==0){tileMask.Hide();Hide();return;}
         if(!overflowOpen && !fullScreen && (alpha==100 || shellOpen) && clearPanel && topBand && !SystemInformation.HighContrast)
-            tileMask.Render(bar,r,new Rectangle(left,r.Top,total,r.Height),BackColor,pad);
+            tileMask.Render(bar,r,new Rectangle(left,r.Top,total,r.Height),BackColor,islandPad);
         else tileMask.Hide();
         
-        var target=new Rectangle(left-pad,r.Top,total+2*pad,r.Height);
+        var target=new Rectangle(left-islandPad,r.Top,total+2*islandPad,r.Height);
         if(Bounds!=target || !Visible){
             Bounds=target;
             ShapeIsland(this,Height);
