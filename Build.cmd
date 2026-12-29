@@ -4,7 +4,7 @@ cd /d "%~dp0"
 if not exist build mkdir build || exit /b 1
 cd build || exit /b 1
 set "CSC=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-set "FILES=..\Tool.cs ..\Monitor.cs ..\Home.cs ..\Integrations.cs ..\Connections.cs ..\Player.cs ..\GameInfo.cs ..\MediaBridge.cs ..\SessionVolume.cs ..\Updates.cs ..\Removal.cs ..\GameTool.cs ..\Quality.cs ..\Utilities.cs ..\ShellLayout.cs"
+set "FILES=..\Tool.cs ..\Monitor.cs ..\Home.cs ..\Integrations.cs ..\Connections.cs ..\Player.cs ..\GameInfo.cs ..\MediaBridge.cs ..\SessionVolume.cs ..\Updates.cs ..\Removal.cs ..\GameTool.cs ..\GameCards.cs ..\Quality.cs ..\Utilities.cs ..\ShellLayout.cs"
 set "COMPILER_FLAGS=/nologo"
 set "COMPILER_FLAGS=%COMPILER_FLAGS% /codepage:65001"
 set "COMPILER_FLAGS=%COMPILER_FLAGS% /win32manifest:..\WinTool.manifest"
@@ -15,6 +15,7 @@ set "COMPILER_FLAGS=%COMPILER_FLAGS% /r:UIAutomationClient.dll,UIAutomationTypes
 set "COMPILER_FLAGS=%COMPILER_FLAGS% /lib:%SystemRoot%\System32\WinMetadata"
 set "COMPILER_FLAGS=%COMPILER_FLAGS% /r:System.Runtime.dll,System.Runtime.InteropServices.WindowsRuntime.dll,Windows.Media.winmd,Windows.Foundation.winmd,Windows.Storage.winmd,Windows.System.winmd,Windows.ApplicationModel.winmd"
 set "RESOURCES=/resource:..\banner.bin,WinTool.Banner /resource:..\PresentMon\PresentMon-2.6.1-x64.exe,WinTool.Counter /resource:..\PresentMon\LICENSE.txt,WinTool.License /resource:..\PresentMon\THIRD_PARTY.txt,WinTool.Notices"
+set "RESOURCES=%RESOURCES% /resource:..\assets\games\Tarkov.png,WinTool.Tarkov /resource:..\assets\games\Stalcraft.png,WinTool.Stalcraft /resource:..\assets\games\Genshin.png,WinTool.Genshin"
 if /I "%~1"=="test" goto smoke
 "%CSC%" /nologo /codepage:65001 /out:Mallet.exe ..\Mallet.cs || exit /b 1
 Mallet.exe WinTool.ico || exit /b 1

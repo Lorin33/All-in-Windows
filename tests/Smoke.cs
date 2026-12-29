@@ -1328,18 +1328,68 @@ partial class Island
                     ClickTest(form, 640, 145);
                     Pump(70);
                     Snap(form, "game-list");
-                    Check(
-                        (bool)games.GetValue(form)
-                            && find.Invoke(form, new object[] { new Point(700, 260) }) == null,
-                        "Games list hides utility actions"
+                    var openCard = typeof(Home).GetField(
+                        "openCard",
+                        BindingFlags.NonPublic | BindingFlags.Instance
                     );
+                    var pulse = (System.Windows.Forms.Timer)
+                        typeof(Home)
+                            .GetField("demoPulse", BindingFlags.NonPublic | BindingFlags.Instance)
+                            .GetValue(form);
+                    Check(
+                        (bool)games.GetValue(form) && (int)openCard.GetValue(form) == -1,
+                        "Game cards start collapsed"
+                    );
+                    ClickTest(form, 380, 258);
+                    Pump(60);
+                    Check((int)openCard.GetValue(form) == 0, "Tarkov opens");
+                    ClickTest(form, 703, 353);
+                    Pump(50);
+                    ClickTest(form, 402, 355);
+                    Pump(80);
+                    Check(pulse.Enabled, "Demo stopwatch starts");
+                    var demoGames = (Array)
+                        typeof(Home)
+                            .GetField("cards", BindingFlags.NonPublic | BindingFlags.Instance)
+                            .GetValue(form);
+                    var counter = demoGames.GetValue(0).GetType().GetField("Count");
+                    Check((int)counter.GetValue(demoGames.GetValue(0)) == 1, "Tarkov counter increments");
+                    Snap(form, "game-demo");
+                    ClickTest(form, 402, 355);
+                    Pump(40);
+                    Check(!pulse.Enabled, "Demo stopwatch pauses");
+                    ClickTest(form, 480, 355);
+                    Pump(50);
+                    ClickTest(form, 464, 448);
+                    Pump(60);
+                    Check((int)openCard.GetValue(form) == 1, "Stalcraft replaces Tarkov");
+                    Check(
+                        (int)counter.GetValue(demoGames.GetValue(1)) == 0,
+                        "Stalcraft has a separate counter"
+                    );
+                    ClickTest(form, 585, 455);
+                    Pump(50);
+                    Check(
+                        (int)counter.GetValue(demoGames.GetValue(1)) == 0
+                            && (int)counter.GetValue(demoGames.GetValue(0)) == 1,
+                        "Counters stay independent and non-negative"
+                    );
+                    Snap(form, "game-stalcraft");
+                    ClickTest(form, 464, 550);
+                    Pump(60);
+                    Check((int)openCard.GetValue(form) == 2, "Genshin replaces Stalcraft");
+                    Snap(form, "game-genshin");
+                    ClickTest(form, 464, 448);
+                    Pump(60);
+                    Check((int)openCard.GetValue(form) == -1, "Game collapses on second click");
                     ClickTest(form, 360, 145);
                     Pump(70);
-                    Check(
-                        !(bool)games.GetValue(form)
-                            && find.Invoke(form, new object[] { new Point(700, 260) }) != null,
-                        "Utilities restored"
-                    );
+                    Check(!(bool)games.GetValue(form), "Utilities tab remains selectable");
+                    foreach (int y in new[] { 260, 349, 438, 527 })
+                        Check(
+                            find.Invoke(form, new object[] { new Point(700, y) }) == null,
+                            "No hidden utility action at " + y
+                        );
                     ClickTest(form, 41, 43);
                     Pump(670);
                     Check(form.Text == "All in Windows · WinTool", "Sword returns to WinTool");

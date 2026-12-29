@@ -22,6 +22,10 @@ partial class Island
 
         void InitMode()
         {
+            demoPulse.Tick += delegate
+            {
+                Invalidate();
+            };
             modeTimer.Tick += delegate
             {
                 double step = modeClock.Elapsed.TotalMilliseconds / 540;
@@ -50,6 +54,9 @@ partial class Island
 
         void DisposeMode()
         {
+            demoPulse.Dispose();
+            foreach (var game in cards)
+                game.Dispose();
             modeTimer.Dispose();
             FreeFrames();
         }
@@ -356,7 +363,6 @@ partial class Island
             g.Restore(st);
         }
 
-        static readonly string[] supportedGames = new string[0];
         static readonly Color rose = C(0xff829b),
             dust = C(0xb9a6b0);
 
@@ -384,14 +390,16 @@ partial class Island
                 1,
                 "Segoe MDL2 Assets"
             );
-            Txt(g, games ? "Игры" : "Утилиты", new Rectangle(box.X + 79, 110, 161, 35), 20, white, true);
             Txt(
                 g,
-                games ? "Поддержка игр" : "Инструменты Windows",
-                new Rectangle(box.X + 79, 143, 190, 25),
-                13,
-                accent
+                games ? "Игры" : "Утилиты",
+                new Rectangle(box.X + 79, games ? 110 : 126, 166, 35),
+                20,
+                white,
+                true
             );
+            if (games)
+                Txt(g, "3 игры · демо", new Rectangle(box.X + 79, 143, 190, 25), 13, accent);
             if (active)
                 Fill(g, new Rectangle(box.X + 111, 186, 54, 3), 1, rose);
             Hit(
@@ -399,67 +407,11 @@ partial class Island
                 delegate
                 {
                     gamesSelected = games;
+                    if (!games)
+                        openCard = -1;
+                    SyncTimers();
                 }
             );
-        }
-
-        void GameTools(Graphics g)
-        {
-            var hub = app.toolsHub;
-            for (int i = 0; i < 4; i++)
-            {
-                int n = i,
-                    y = 220 + 89 * i;
-                var row = new Rectangle(232, y, 566, 78);
-                bool on = i < 3 && hub.windows[i].Visible;
-                Fill(g, row, 16, row.Contains(pointer) ? C(0x32232e) : C(0x211922));
-                UtilityIcon(g, i, 268, y + 39, rose);
-                Txt(g, ToolsHub.labels[i], new Rectangle(301, y + 11, 345, 29), 16, white, true);
-                Txt(g, ToolsHub.hints[i], new Rectangle(301, y + 40, 355, 25), 13, dust);
-                var button = new Rectangle(666, y + 20, 114, 38);
-                Fill(g, button, 13, on ? C(0x502238) : C(0x372936));
-                Txt(
-                    g,
-                    i == 3 ? "Выделить"
-                        : on ? "Скрыть"
-                        : "Показать",
-                    button,
-                    14,
-                    rose,
-                    true,
-                    1
-                );
-                Hit(
-                    row,
-                    delegate
-                    {
-                        hub.Run(n);
-                    }
-                );
-            }
-        }
-
-        void GameList(Graphics g)
-        {
-            Txt(g, "Поддерживаемые игры", new Rectangle(232, 214, 566, 40), 19, white, true);
-            if (supportedGames.Length == 0)
-            {
-                Fill(g, new Rectangle(232, 269, 566, 238), 18, C(0x211922));
-                Txt(g, "\uE7FC", new Rectangle(232, 306, 566, 58), 40, rose, false, 1, "Segoe MDL2 Assets");
-                Txt(g, "Список пока пуст", new Rectangle(232, 369, 566, 35), 19, white, true, 1);
-                Txt(
-                    g,
-                    "Здесь появятся игры, для которых выйдут функции GameTool.",
-                    new Rectangle(232, 409, 566, 28),
-                    14,
-                    dust,
-                    false,
-                    1
-                );
-                return;
-            }
-            for (int i = 0; i < supportedGames.Length; i++)
-                Txt(g, supportedGames[i], new Rectangle(232, 264 + i * 46, 566, 44), 16, white, true);
         }
 
         void PaintGame(Graphics g)
@@ -493,8 +445,6 @@ partial class Island
             IslandButton(g, true);
             if (gamesSelected)
                 GameList(g);
-            else
-                GameTools(g);
             g.Restore(content);
         }
 

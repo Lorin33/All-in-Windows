@@ -576,6 +576,14 @@ partial class Island
         {
             bool showing =
                 Visible && WindowState != FormWindowState.Minimized && !inGame && !modeTimer.Enabled;
+            demoPulse.Enabled =
+                Visible
+                && WindowState != FormWindowState.Minimized
+                && inGame
+                && !modeTimer.Enabled
+                && gamesSelected
+                && openCard >= 0
+                && cards[openCard].Clock.IsRunning;
             refresh.Enabled = showing;
             frames.Enabled = showing && (navExtra != extraY || !HideAd || switching || popup != null);
         }
