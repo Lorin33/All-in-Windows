@@ -331,6 +331,30 @@ partial class Island
                         SyncTimers();
                     }
                 );
+                if (index == 0 && expanded)
+                {
+                    var mapButton = new Rectangle(644, y + height + 34, 136, 36);
+                    Fill(g, mapButton, 10, mapButton.Contains(pointer) ? C(0xffdb94) : card.Accent);
+                    Txt(
+                        g,
+                        "\uE909",
+                        new Rectangle(mapButton.X + 6, mapButton.Y, 33, 36),
+                        17,
+                        card.Base,
+                        false,
+                        1,
+                        "Segoe MDL2 Assets"
+                    );
+                    Txt(
+                        g,
+                        "Мини-карта",
+                        new Rectangle(mapButton.X + 39, mapButton.Y, 97, 36),
+                        15,
+                        card.Base,
+                        true
+                    );
+                    Hit(mapButton, app.OpenRaidMap);
+                }
                 y += height;
                 if (expanded)
                 {
@@ -352,6 +376,7 @@ partial class Island
 
         void DrawPrograms(Graphics g, GameCard card, int y)
         {
+            bool eft = card == cards[0];
             var elapsed = card.Clock.Elapsed;
             string time = string.Format(
                 "{0:00}:{1:00}:{2:00}",
@@ -360,12 +385,21 @@ partial class Island
                 elapsed.Seconds
             );
             Txt(g, "Секундомер", new Rectangle(252, y + 6, 172, 26), 13, card.Accent, true);
-            Txt(g, time, new Rectangle(252, y + 36, 109, 33), 20, white, true, 0, "Consolas");
+            Txt(
+                g,
+                time,
+                new Rectangle(252, y + 36, eft ? 91 : 109, 33),
+                eft ? 17 : 20,
+                white,
+                true,
+                0,
+                "Consolas"
+            );
             DemoButton(
                 g,
-                364,
+                eft ? 344 : 364,
                 y + 36,
-                78,
+                eft ? 62 : 78,
                 card.Clock.IsRunning ? "Пауза" : "Старт",
                 card.Accent,
                 delegate
@@ -379,9 +413,9 @@ partial class Island
             );
             DemoButton(
                 g,
-                448,
+                eft ? 411 : 448,
                 y + 36,
-                76,
+                eft ? 62 : 76,
                 "Сброс",
                 card.Accent,
                 delegate
@@ -390,13 +424,13 @@ partial class Island
                     SyncTimers();
                 }
             );
-            Fill(g, new Rectangle(545, y + 15, 1, 59), 0, Color.FromArgb(42, white));
-            Txt(g, card.CounterLabel, new Rectangle(569, y + 6, 124, 26), 13, card.Accent, true);
+            Fill(g, new Rectangle(eft ? 482 : 545, y + 15, 1, 59), 0, Color.FromArgb(42, white));
+            Txt(g, card.CounterLabel, new Rectangle(eft ? 495 : 569, y + 6, 124, 26), 13, card.Accent, true);
             DemoButton(
                 g,
-                569,
+                eft ? 495 : 569,
                 y + 36,
-                38,
+                eft ? 34 : 38,
                 "−",
                 card.Accent,
                 delegate
@@ -405,12 +439,20 @@ partial class Island
                         card.Count--;
                 }
             );
-            Txt(g, card.Count.ToString(), new Rectangle(609, y + 36, 74, 32), 19, white, true, 1);
+            Txt(
+                g,
+                card.Count.ToString(),
+                new Rectangle(eft ? 530 : 609, y + 36, eft ? 60 : 74, 32),
+                eft ? 15 : 19,
+                white,
+                true,
+                1
+            );
             DemoButton(
                 g,
-                685,
+                eft ? 591 : 685,
                 y + 36,
-                38,
+                eft ? 34 : 38,
                 "+",
                 card.Accent,
                 delegate
@@ -419,6 +461,8 @@ partial class Island
                         card.Count++;
                 }
             );
+            if (eft)
+                return;
             Fill(g, new Rectangle(724, y + 9, 56, 22), 8, Color.FromArgb(35, card.Accent));
             Txt(g, "ДЕМО", new Rectangle(724, y + 9, 56, 22), 11, card.Accent, true, 1);
         }

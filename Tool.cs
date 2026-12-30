@@ -12,8 +12,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyCompany("Lorin")]
 [assembly: System.Reflection.AssemblyProduct("All in Windows")]
 [assembly: System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly: System.Reflection.AssemblyVersion("1.11.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.11.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.11.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.11.1.0")]
 
 partial class Island : Form
 {
@@ -1527,6 +1527,21 @@ partial class Island : Form
                 Settings();
             }
         );
+        var mapItem = menu.Items.Add(
+            "Мини-карта Tarkov",
+            null,
+            delegate
+            {
+                OpenRaidMap();
+            }
+        );
+        menu.Opening += delegate
+        {
+            mapItem.Text =
+                raidMap != null && !raidMap.IsDisposed && raidMap.Locked
+                    ? "Разблокировать мини-карту Tarkov"
+                    : "Мини-карта Tarkov";
+        };
         menu.Items.Add(pause);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(
@@ -2179,6 +2194,8 @@ partial class Island : Form
     public void Finish()
     {
         PrepareExit();
+        if (raidMap != null)
+            raidMap.Dispose();
         toolsHub.Dispose();
         StopExtras();
         tween.Dispose();

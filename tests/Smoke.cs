@@ -1340,12 +1340,32 @@ partial class Island
                         (bool)games.GetValue(form) && (int)openCard.GetValue(form) == -1,
                         "Game cards start collapsed"
                     );
-                    ClickTest(form, 380, 258);
+                    ClickTest(form, 645, 268);
+                    Pump(70);
+                    Check(
+                        app.raidMap == null && (int)openCard.GetValue(form) == 0,
+                        "Map is inside expanded Tarkov card"
+                    );
+                    ClickTest(form, 703, 354);
+                    Pump(150);
+                    var overlay = app.raidMap;
+                    Check(
+                        overlay != null
+                            && overlay.Visible
+                            && overlay.TopMost
+                            && overlay.FormBorderStyle == FormBorderStyle.None
+                            && !overlay.ShowInTaskbar,
+                        "Tarkov opens a separate topmost mini-map"
+                    );
+                    Snap(overlay, "raidmap");
+                    overlay.TestControls();
+                    overlay.Dispose();
+
                     Pump(60);
                     Check((int)openCard.GetValue(form) == 0, "Tarkov opens");
-                    ClickTest(form, 703, 353);
+                    ClickTest(form, 606, 353);
                     Pump(50);
-                    ClickTest(form, 402, 355);
+                    ClickTest(form, 376, 355);
                     Pump(80);
                     Check(pulse.Enabled, "Demo stopwatch starts");
                     var demoGames = (Array)
@@ -1355,10 +1375,10 @@ partial class Island
                     var counter = demoGames.GetValue(0).GetType().GetField("Count");
                     Check((int)counter.GetValue(demoGames.GetValue(0)) == 1, "Tarkov counter increments");
                     Snap(form, "game-demo");
-                    ClickTest(form, 402, 355);
+                    ClickTest(form, 376, 355);
                     Pump(40);
                     Check(!pulse.Enabled, "Demo stopwatch pauses");
-                    ClickTest(form, 480, 355);
+                    ClickTest(form, 445, 355);
                     Pump(50);
                     ClickTest(form, 464, 448);
                     Pump(60);
@@ -1523,13 +1543,13 @@ partial class Island
                     Pump(280);
                     Check(
                         ReleaseVersion("v1.10.8") < RunningVersion
-                            && ReleaseVersion("1.11.0") == RunningVersion
-                            && ReleaseVersion("v1.11.1") > RunningVersion
-                            && ReleaseVersion("v1.11.1-beta") == null,
+                            && ReleaseVersion("1.11.1") == RunningVersion
+                            && ReleaseVersion("v1.11.2") > RunningVersion
+                            && ReleaseVersion("v1.11.2-beta") == null,
                         "Numeric stable releases"
                     );
-                    app.latest = ReleaseVersion("v1.11.1");
-                    app.updateStatus = "Доступна версия 1.11.1";
+                    app.latest = ReleaseVersion("v1.11.2");
+                    app.updateStatus = "Доступна версия 1.11.2";
                     Check(app.Outdated, "Outdated label");
                     foreach (int i in new[] { 0, 1, 4, 6, 5 })
                     {
