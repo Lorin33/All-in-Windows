@@ -38,6 +38,7 @@ partial class Island
             public readonly float Detail;
             public readonly int Floor;
             public readonly Guide Info;
+            public readonly int Feature;
 
             public Spot(
                 float x,
@@ -47,7 +48,8 @@ partial class Island
                 Side side = Side.Both,
                 float detail = 1,
                 int floor = 0,
-                Guide info = null
+                Guide info = null,
+                int feature = 0
             )
             {
                 Position = new PointF(x, y);
@@ -56,6 +58,7 @@ partial class Island
                 Detail = detail;
                 Floor = floor;
                 Info = info;
+                Feature = feature;
                 Name = name;
             }
         }
@@ -553,7 +556,8 @@ partial class Island
             if (!woods)
             {
                 foreach (var s in locations)
-                    yield return s;
+                    if (!s.Name.Contains("меченая комната 314"))
+                        yield return s;
                 yield break;
             }
             foreach (var s in forestExits)
@@ -566,17 +570,26 @@ partial class Island
         void UpdateSpots()
         {
             visibleSpots.Clear();
-            if (showBosses && !exitsOnly && layer == 0)
-                visibleSpots.AddRange(
-                    plan != null ? extraZones.ToArray()
-                    : woods ? forestZones
-                    : zones
-                );
+            int floor = layer == 13 ? 0 : layer;
+            if (showBosses && !exitsOnly)
+                foreach (
+                    var z in (
+                        plan != null ? extraZones.ToArray()
+                        : woods ? forestZones
+                        : zones
+                    )
+                )
+                    if (z.Floor == floor)
+                        visibleSpots.Add(z);
+            if (!exitsOnly && showMarked)
+                foreach (var s in marked)
+                    if (s.Floor == floor)
+                        visibleSpots.Add(s);
             int filters = 0;
             foreach (bool value in shown)
                 if (value)
                     filters++;
-            if (showStarts && !exitsOnly && layer == 0)
+            if (showStarts && !exitsOnly)
                 foreach (
                     var start in (
                         plan != null ? extra.ToArray()
@@ -585,7 +598,11 @@ partial class Island
                     )
                 )
                 {
-                    if (start.Group != SpawnGroup || start.Role == (scav ? Side.Pmc : Side.Scav))
+                    if (
+                        start.Floor != floor
+                        || start.Group != SpawnGroup
+                        || start.Role == (scav ? Side.Pmc : Side.Scav)
+                    )
                         continue;
                     bool near = false;
                     foreach (var s in visibleSpots)
@@ -605,16 +622,33 @@ partial class Island
             {
                 if (
                     (
-                        exitsOnly
-                            ? spot.Group != 0 || (fare != Fare.All && spot.Info.Kind != fare)
-                            : !shown[spot.Group]
+                        exitsOnly ? spot.Group != 0 || (fare != Fare.All && spot.Info.Kind != fare)
+                        : spot.Feature == 11 ? !division
+                        : spot.Feature == 16 ? !labNotes
+                        : spot.Feature == 8 ? !cards
+                        : !shown[spot.Group]
                     )
                     || spot.Role == (scav ? Side.Pmc : Side.Scav)
                 )
                     continue;
-                if (layer != 0 && spot.Floor != layer)
+                if (
+                    layer == 0
+                    && !exitsOnly
+                    && (spot.Group != 0 || MapKey == "end-of-the-line")
+                    && spot.Floor != 0
+                    && Available.Length > 1
+                    && LevelAt(0).Order != 0
+                )
                     continue;
-                if ((woods || plan != null) && spot.Group == 1 && filters > 1 && zoom < 1.6f)
+                if (layer != 0 && spot.Floor != (layer == 13 ? 0 : layer))
+                    continue;
+                if (
+                    (woods || plan != null)
+                    && spot.Feature == 0
+                    && spot.Group == 1
+                    && filters > 1
+                    && zoom < 1.6f
+                )
                     continue;
                 if (layer == 0 && filters > 1 && spot.Detail > zoom)
                     continue;
@@ -624,7 +658,8 @@ partial class Island
                     float dx = (spot.Position.X - other.Position.X) * zoom,
                         dy = (spot.Position.Y - other.Position.Y) * zoom;
                     int gap =
-                        (woods || plan != null) && landmarks && filters > 1 && spot.Group == 1 && zoom < 4f
+                        spot.Feature != 0 ? (zoom >= 4 ? 7 : 13)
+                        : (woods || plan != null) && landmarks && filters > 1 && spot.Group == 1 && zoom < 4f
                             ? 36
                         : layer >= 2 && zoom >= 4 ? 8
                         : 15;
@@ -637,13 +672,23 @@ partial class Island
                 if (!crowded)
                     visibleSpots.Add(spot);
             }
-            if (selected != null && selected.Group != 4 && !visibleSpots.Contains(selected))
+            if (
+                selected != null
+                && selected.Group != 4
+                && !visibleSpots.Contains(selected)
+                && !(
+                    StoryActive
+                    && (story.Contains(selected) || (selected.Feature == 17 && zoom >= 2))
+                    && !exitsOnly
+                    && layer == 0
+                )
+            )
                 selected = null;
         }
 
         readonly bool[] shown = { true, true, true, true };
         List<Spot> manual = new List<Spot>();
-        List<PointF> route = new List<PointF>();
+        List<Waypoint> route = new List<Waypoint>();
 
         readonly ToolTip hint = new ToolTip { InitialDelay = 380, ReshowDelay = 100 };
         readonly List<ButtonArea> buttons = new List<ButtonArea>();
@@ -687,6 +732,8 @@ partial class Island
 
         public RaidMap()
         {
+            ConfigureFeatures();
+            LoadFields();
             terrain = ReadLayer(0);
             Text = "AIW · Таможня";
             FormBorderStyle = FormBorderStyle.None;
@@ -817,8 +864,7 @@ partial class Island
         {
             var anchor = World(p);
             zoom = Math.Min(8, Math.Max(1, scale));
-            if (zoom < 1.4f && layer != 0)
-                SetLayer(0);
+
             offsetX = p.X - viewport.X - anchor.X * zoom;
             offsetY = p.Y - viewport.Y - anchor.Y * zoom;
             UpdateSpots();
@@ -852,7 +898,12 @@ partial class Island
 
         void SetMode(Mode next)
         {
+            if (next == Mode.Route)
+                RestoreRoute();
+            bool finish = mode == Mode.Route;
             mode = mode == next ? Mode.Explore : next;
+            if (finish && mode == Mode.Explore && route.Count > 0)
+                Follow(0);
             selected = null;
             Invalidate();
         }
@@ -860,7 +911,13 @@ partial class Island
         void Undo()
         {
             if (mode == Mode.Route && route.Count > 0)
+            {
                 route.RemoveAt(route.Count - 1);
+                if (route.Count > 0)
+                    Follow(route.Count - 1);
+                else
+                    step = 0;
+            }
             else if (mode == Mode.Pin && manual.Count > 0)
                 manual.RemoveAt(manual.Count - 1);
             selected = null;
@@ -877,7 +934,15 @@ partial class Island
             }
             else if (mode == Mode.Route)
             {
-                route.Add(w);
+                if (route.Count > 0 && route[route.Count - 1].Floor != layer)
+                {
+                    var anchor = route[route.Count - 1].Position;
+                    var a = Pixel(anchor);
+                    if (Math.Abs(a.X - p.X) < 9 && Math.Abs(a.Y - p.Y) < 9)
+                        w = anchor;
+                }
+                route.Add(new Waypoint(w, layer));
+                step = route.Count - 1;
                 selected = null;
             }
             else
@@ -911,7 +976,8 @@ partial class Island
             foreach (var button in buttons)
                 if (button.Bounds.Contains(e.Location))
                 {
-                    button.Click();
+                    if (button.Click != null)
+                        button.Click();
                     Invalidate();
                     return;
                 }
@@ -972,7 +1038,7 @@ partial class Island
                 : over && Near(hover) != null ? Cursors.Hand
                 : over && zoom > 1 ? Cursors.SizeAll
                 : Cursors.Default;
-            if (next == tip && previousSpot == Near(hover))
+            if (mode != Mode.Route && next == tip && previousSpot == Near(hover))
                 return;
             if (next != tip)
             {
@@ -1095,11 +1161,25 @@ partial class Island
                 );
             Txt(
                 g,
-                plan != null ? (plan.Grid ? "СХЕМА" : "EFT / " + (mapId + 1))
-                    : woods ? "EFT  /  WOODS"
-                    : "EFT  /  CUSTOMS",
-                new Rectangle(58, 30, 164, 18),
-                11,
+                new[]
+                {
+                    "CUSTOMS",
+                    "WOODS",
+                    "FACTORY",
+                    "GROUND ZERO",
+                    "LIGHTHOUSE",
+                    "STREETS OF TARKOV",
+                    "INTERCHANGE",
+                    "RESERVE",
+                    "SHORELINE",
+                    "THE LAB",
+                    "THE LABYRINTH",
+                    "TERMINAL",
+                    "ICEBREAKER",
+                    "END OF THE LINE",
+                }[mapId],
+                new Rectangle(56, 30, 112, 18),
+                10,
                 amber,
                 true,
                 0,
@@ -1126,6 +1206,7 @@ partial class Island
                 "Переключить выходы ЧВК и Диких",
                 delegate
                 {
+                    RestoreRoute();
                     scav = !scav;
                     fare = Fare.All;
                     shown[0] = true;
@@ -1181,9 +1262,10 @@ partial class Island
             g.SetClip(viewport, CombineMode.Intersect);
             g.InterpolationMode = InterpolationMode.HighQualityBilinear;
             DrawTerrain(g);
+            DrawFields(g);
             StartLabels();
 
-            if (showBosses && !exitsOnly && layer == 0)
+            if (showBosses && !exitsOnly)
                 DrawZones(g);
             if (woods)
                 WoodsLabels(g);
@@ -1229,29 +1311,9 @@ partial class Island
                 );
             for (int i = 0; i < 4; i++)
                 GridText(g, (i + 1).ToString(), 23, (int)Pixel(new PointF(0, (i + .5f) * MapHeight / 4)).Y);
-            if (route.Count > 0)
-            {
-                var path = route.ConvertAll(Pixel).ToArray();
-                if (path.Length > 1)
-                {
-                    using (var outline = new Pen(panel, 5))
-                        g.DrawLines(outline, path);
-                    using (var p = new Pen(amber, 2.4f))
-                    {
-                        p.DashStyle = DashStyle.Dash;
-                        g.DrawLines(p, path);
-                    }
-                }
-                foreach (var v in path)
-                {
-                    g.FillEllipse(Brushes.Black, v.X - 5, v.Y - 5, 10, 10);
-                    using (var pin = new SolidBrush(amber))
-                        g.FillEllipse(pin, v.X - 3, v.Y - 3, 6, 6);
-                }
-            }
             if (exitsOnly)
                 ExitNames(g);
-            if (layer >= 2)
+            if (mapId == 0 && layer >= 2)
                 foreach (var s in visibleSpots)
                     RoomLabel(g, s);
             var under = Near(hover);
@@ -1332,6 +1394,7 @@ partial class Island
             if (woods && !exitsOnly)
                 WoodsScale(g);
             TransitLabels(g);
+            DrawPath(g);
             LayerControls(g);
             Details(g);
             g.Restore(state);
@@ -1411,7 +1474,7 @@ partial class Island
             var color = Ink(spot);
             int x = (int)p.X,
                 y = (int)p.Y;
-            if (layer >= 2 && zoom >= 4 && spot.Group == 3 && !hot)
+            if (spot.Feature == 0 && mapId == 0 && layer >= 2 && zoom >= 4 && spot.Group == 3 && !hot)
             {
                 g.FillEllipse(Brushes.Black, x - 5, y - 5, 10, 10);
                 using (var pin = new SolidBrush(color))
@@ -1514,21 +1577,21 @@ partial class Island
             else if (terrain == null || (layer != 0 && upper == null))
                 status = "Нужна загрузка слоя. После этого он доступен без сети.";
             else if (mode == Mode.Route)
-                status = "Нажимайте на карту, чтобы провести маршрут. Esc — готово.";
+                status = RouteHint();
             else if (mode == Mode.Pin)
                 status = "Клик — поставить метку. Правая кнопка по метке — убрать.";
             else if (spot != null && spot.Info != null)
                 status =
                     spot.Name
                     + "  ·  "
-                    + (spot.Group == BossGroup ? "Возможная зона" : "Выход · " + fares[(int)spot.Info.Kind])
+                    + (SpotType(spot))
                     + (spot == selected ? "  ·  Esc — закрыть" : "  ·  Подробнее по клику");
             else if (spot == null && exitsOnly)
                 status =
                     "Выходов: "
                     + visibleSpots.Count
                     + "   ·   Базовые условия. Нажмите на выход для деталей.";
-            else if (spot == null && showBosses && layer == 0)
+            else if (spot == null && showBosses)
                 status = "Возможные зоны появления по справочным данным.";
             else if (spot != null)
                 status =
@@ -1542,16 +1605,34 @@ partial class Island
                         ? woods
                             ? "Север внизу · Запад справа · Ориентиры видны при приближении."
                             : "Нажмите на выход для условий. Сверяйте список в рейде."
-                        : layer == 1
-                            ? "Подземелья  ·  «Карта» вернёт общий вид"
-                            : "Этаж " + layer + "  ·  «Карта» вернёт общий вид";
-            Txt(g, status, new Rectangle(13, 474, 474, 30), 13, passThrough || spot != null ? amber : muted);
+                        : LevelAt(layer).Name + "  ·  Выберите другой уровень вверху";
+            if (terrain != null && (layer == 0 || upper != null) && RouteStatus(g))
+                return;
+            if (
+                mines
+                && fields.Count != 0
+                && layer == 0
+                && mode == Mode.Explore
+                && spot == null
+                && !passThrough
+                && terrain != null
+            )
+                status = "Штриховка — известные минные поля. Данные могут быть неполными.";
+            Txt(
+                g,
+                status,
+                new Rectangle(13, 474, 474, 30),
+                13,
+                routeDanger && mode == Mode.Route ? mineInk
+                    : passThrough || spot != null ? amber
+                    : muted
+            );
         }
 
 #if WINTOOL_TEST
         public void TestControls()
         {
-            ClickTest(this, 555, 385);
+            ClickTest(this, 555, 347);
             Pump(50);
             Check(
                 visibleSpots.Exists(s => s.Group == SpawnGroup && s.Role == Side.Pmc),
@@ -1565,6 +1646,7 @@ partial class Island
             Pump(90);
             Check(woods && !visibleSpots.Exists(s => s.Name.Contains("ЗБ-1013")), "Switch to Woods");
             Snap(this, "woods");
+            CheckPlans();
             if (terrain != null)
             {
                 Check(namedPlaces == 0, "Passive landmarks hidden at overview");
@@ -1586,10 +1668,10 @@ partial class Island
                 ClickTest(this, 555, 347);
                 Pump(45);
             }
-            ClickTest(this, 555, woods ? 293 : 323);
+            ClickTest(this, 555, 293);
             Pump(50);
             Check(visibleSpots.Contains(forestZones[0]), "Woods bosses");
-            ClickTest(this, 555, woods ? 293 : 323);
+            ClickTest(this, 555, 293);
             Pump(50);
             ClickTest(this, 210, 29);
             Pump(50);
@@ -1615,14 +1697,20 @@ partial class Island
                 if (HasStops)
                 {
                     transit = true;
-                    Check(stops.Count == 6, "Streets BTR stops");
+                    Check(stops.Count == StopNames.Length, "Named BTR stops " + MapTitle);
                 }
                 Snap(this, "plan" + i);
+                CheckFeatures();
+                CheckPlans();
+                if (i == 2)
+                    CheckRouteLevels();
             }
             SwitchMap(0);
+            Refresh();
             Pump(40);
-            ClickTest(this, 555, 385);
+            ClickTest(this, 555, 347);
             Pump(45);
+            CheckPlans();
             var corner = TileCorner(8, 11);
             Check(
                 Math.Abs(corner.X - 228f) < .1f && Math.Abs(corner.Y - 73.66f) < .1f,
@@ -1717,7 +1805,7 @@ partial class Island
             ClickTest(this, 365, 452);
             Pump(50);
             Check(!exitsOnly && visibleSpots.Count > 12, "Restore filters after exit view");
-            ClickTest(this, 555, woods ? 293 : 323);
+            ClickTest(this, 555, 293);
             Pump(50);
             Check(
                 showBosses && visibleSpots.FindAll(s => s.Group == BossGroup).Count == 3,
@@ -1729,7 +1817,7 @@ partial class Island
             Pump(40);
             Check(selected == zones[2], "Inspect Stronghold boss area");
             Snap(this, "customs-fort");
-            ClickTest(this, 555, woods ? 293 : 323);
+            ClickTest(this, 555, 293);
             Pump(50);
             Check(!showBosses && selected == null, "Hiding boss zones clears selection");
             int overview = visibleSpots.Count;
@@ -1744,7 +1832,7 @@ partial class Island
                 ClampView();
                 Invalidate();
                 Pump(60);
-                ClickTest(this, 204, 402);
+                ClickTest(this, 142, 79);
                 Pump(80);
                 Check(
                     layer == 2 && visibleSpots.Count > 0 && visibleSpots.TrueForAll(s => s.Floor == 2),
@@ -1752,23 +1840,24 @@ partial class Island
                 );
                 if (upper != null)
                     Snap(this, "customs-floor");
-                ClickTest(this, 242, 402);
+                ClickTest(this, 193, 79);
                 Pump(60);
                 Check(
                     layer == 3 && visibleSpots.Exists(s => s.Name.Contains("314")),
                     "Dorms marked room on third floor"
                 );
                 Snap(this, "customs-third");
-                ClickTest(this, 284, 402);
+                ClickTest(this, 244, 79);
                 Pump(50);
                 Check(layer == 4, "Fourth floor plan");
-                ClickTest(this, 174, 402);
+                ClickTest(this, 34, 79);
                 Pump(50);
                 Check(
                     layer == 1 && visibleSpots.Exists(s => s.Name.Contains("ЗБ-1013")),
                     "Customs basement exits"
                 );
             }
+            SetLayer(0);
             ScaleAt(center, 1);
             Pump(50);
             ClickTest(this, 555, 80);

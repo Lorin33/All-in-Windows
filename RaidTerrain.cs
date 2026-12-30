@@ -47,7 +47,7 @@ partial class Island
         {
             if (plan != null)
             {
-                if (!plan.Vector && !plan.Grid)
+                if (SvgName(floor) == null && !plan.Grid)
                     for (int y = 0; y < 8; y++)
                     for (
                         int x = 0;
@@ -91,7 +91,7 @@ partial class Island
                     "WinTool",
                     "Maps",
                     plan.Key,
-                    "base3"
+                    floor == 0 ? "base3" : "level3-" + LevelAt(floor).Source
                 );
             return woods
                 ? Path.Combine(
@@ -149,8 +149,8 @@ partial class Island
             var result = new TileSet();
             try
             {
-                if (plan != null && plan.Vector)
-                    result.Images.Add(Point.Empty, VectorImage());
+                if (SvgName(floor) != null)
+                    result.Images.Add(Point.Empty, VectorImage(floor));
                 foreach (var id in Tiles(floor))
                 {
                     using (var stream = File.OpenRead(CacheFile(floor, id)))
@@ -227,12 +227,12 @@ partial class Island
                     {
                         int count = 0;
                         Directory.CreateDirectory(LayerFolder(target));
-                        if (plan != null && plan.Vector)
+                        if (SvgName(target) != null)
                         {
                             using (var buffer = new MemoryStream())
                             {
-                                DownloadTo(plan.Url, buffer, 2000000);
-                                File.WriteAllBytes(plan.FileName, buffer.ToArray());
+                                DownloadTo(LevelUrl(target), buffer, plan.Vector ? 18000000 : 2000000);
+                                File.WriteAllBytes(VectorFile(target), buffer.ToArray());
                             }
                             return;
                         }
@@ -257,7 +257,7 @@ partial class Island
                                 DownloadTo(
                                     (
                                         plan != null
-                                            ? plan.Url + "/3/"
+                                            ? LevelUrl(target) + "/3/"
                                             : "https://assets.tarkov.dev/maps/"
                                                 + (
                                                     woods
@@ -282,7 +282,11 @@ partial class Island
                 if (IsDisposed)
                     return;
                 if (target == 0)
+                {
                     terrain = ReadLayer(0);
+                    if (layer != 0)
+                        SetLayer(layer);
+                }
                 else if (target == layer)
                     SetLayer(target);
                 failed = terrain == null || (target == layer && layer != 0 && upper == null);
@@ -333,14 +337,19 @@ partial class Island
             if (terrain == null)
                 return;
             if (plan != null && plan.Vector)
-                DrawVector(g);
+                DrawVector(g, terrain);
             else
                 DrawTiles(g, terrain);
             if (layer != 0 && upper != null)
             {
-                using (var dim = new SolidBrush(Color.FromArgb(108, 11, 15, 12)))
+                using (
+                    var dim = new SolidBrush(Color.FromArgb(MapKey == "icebreaker" ? 255 : 135, 11, 15, 12))
+                )
                     g.FillRectangle(dim, viewport);
-                DrawTiles(g, upper);
+                if (SvgName(layer) != null)
+                    DrawVector(g, upper);
+                else
+                    DrawTiles(g, upper);
             }
             using (var grid = new Pen(Color.FromArgb(47, 227, 233, 206), .6f))
             {
@@ -370,36 +379,12 @@ partial class Island
                     new Rectangle(106, 117, 288, 34),
                     fetching ? "Загрузка  " + completed + " / " + total
                         : failed ? "Повторить загрузку"
+                        : plan != null && plan.Vector ? "Загрузить с Tarkov Map Pro"
                         : "Загрузить с Tarkov.dev",
                     "Сохранить слой в кэш AIW для просмотра без сети",
                     FetchLayer,
                     amber
                 );
-            }
-            if (plan == null && !woods && terrain != null && !exitsOnly && zoom >= 1.4f)
-            {
-                Fill(g, new Rectangle(80, 386, 222, 35), 7, panel);
-                for (int i = 0; i < FloorLabels.Length; i++)
-                {
-                    int k = i;
-                    var r = new Rectangle(i == 0 ? 83 : 158 + (i - 1) * 36, 389, i == 0 ? 71 : 32, 29);
-                    Button(
-                        g,
-                        r,
-                        FloorLabels[i],
-                        i == 0 ? "Основная карта"
-                            : i == 1 ? "Подземелья"
-                            : "Этаж " + i,
-                        delegate
-                        {
-                            SetLayer(k);
-                        },
-                        i == layer ? amber : paper,
-                        i == layer,
-                        "Segoe UI",
-                        13
-                    );
-                }
             }
             if (terrain != null)
             {
@@ -407,6 +392,7 @@ partial class Island
                 Txt(
                     g,
                     plan == null ? "Shebuka  /  Tarkov.dev"
+                        : plan.Vector ? "Tarkov Map Pro"
                         : plan.Grid ? "Схема  /  Tarkov.dev"
                         : "Tarkov.dev",
                     new Rectangle(305, 399, 176, 20),

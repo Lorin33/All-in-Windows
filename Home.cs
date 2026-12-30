@@ -1333,15 +1333,7 @@ partial class Island
                 true,
                 36
             );
-            Txt(
-                g,
-                app.paused ? "Применится после паузы"
-                    : app.autoHideBar ? "Для показа подведите мышь к краю"
-                    : "Окна займут всю высоту экрана",
-                new Rectangle(485, 292, 294, 40),
-                14,
-                muted
-            );
+            Toggle(g, 506, 292, 271, "Пуск и поиск по центру", app.customStart, app.ToggleStartStyle);
             Section(g, 358, 243);
             Toggle(
                 g,

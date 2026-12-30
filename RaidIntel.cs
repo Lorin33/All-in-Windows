@@ -33,6 +33,8 @@ partial class Island
             Flare,
             Start,
             Layers,
+            Star,
+            Card,
         }
 
         static readonly string[] fares = { "Все", "Бесплатно", "Платно", "Предмет", "Вместе" };
@@ -107,6 +109,20 @@ partial class Island
 
         static Color Ink(Spot spot)
         {
+            if (spot.Feature == 15)
+                return amber;
+            if (spot.Feature == 16)
+                return spawnInk;
+            if (spot.Feature == 17)
+                return mineInk;
+            if (spot.Feature == 12)
+                return C(0xff89bf);
+            if (spot.Feature == 11)
+                return C(0xff995d);
+            if (spot.Feature == 8)
+                return CardColor(spot.Name);
+            if (spot.Feature == 9)
+                return C(0xffce65);
             if (spot.Group == SpawnGroup)
                 return spawnInk;
             if (spot.Group == BossGroup)
@@ -116,6 +132,14 @@ partial class Island
 
         static Glyph Symbol(Spot spot)
         {
+            if (spot.Feature == 12)
+                return Glyph.Star;
+            if (spot.Feature == 16)
+                return Glyph.Note;
+            if (spot.Feature == 8)
+                return Glyph.Card;
+            if (spot.Feature == 11)
+                return Glyph.Skull;
             if (spot.Group == SpawnGroup)
                 return Glyph.Start;
             return spot.Group == 0 ? (spot.Info.Icon ?? fareGlyph[(int)spot.Info.Kind]) : (Glyph)spot.Group;
@@ -159,6 +183,15 @@ partial class Island
         void DrawZones(Graphics g)
         {
             placedZones = 0;
+            if (mapId == 2)
+                return;
+            if (mapId == 3)
+            {
+                var note = new Rectangle(46, 114, 355, 25);
+                Fill(g, note, 7, panel);
+                Txt(g, "Коллонтай · возможен по всей карте (21+)", note, 12, bossInk, true, 1);
+                occupied.Add(note);
+            }
             foreach (
                 var spot in (
                     plan != null ? extraZones.ToArray()
@@ -261,7 +294,7 @@ partial class Island
             Fill(g, card, 10, C(0x151b19));
             Fill(g, new Rectangle(40, y + 14, 3, 57), 1, ink);
             DrawGlyph(g, Symbol(spot), 62, y + 18, 20, ink);
-            string type = spot.Group == BossGroup ? "Зона боссов" : fares[(int)spot.Info.Kind];
+            string type = SpotType(spot);
             Txt(g, type + "  ·  " + spot.Name, new Rectangle(79, y + 4, 317, 27), 14, ink, true);
             Txt(g, spot.Info.First, new Rectangle(54, y + 31, 372, 22), 13, paper);
             Txt(g, spot.Info.Second, new Rectangle(54, y + 53, 372, 23), 12, C(0xc8cec5));
@@ -317,6 +350,29 @@ partial class Island
                     case Glyph.Aid:
                         g.FillRectangle(brush, 9, 3, 6, 18);
                         g.FillRectangle(brush, 3, 9, 18, 6);
+                        break;
+                    case Glyph.Star:
+                        g.DrawPolygon(
+                            pen,
+                            new Point[]
+                            {
+                                new Point(12, 2),
+                                new Point(15, 9),
+                                new Point(23, 9),
+                                new Point(17, 14),
+                                new Point(19, 22),
+                                new Point(12, 18),
+                                new Point(5, 22),
+                                new Point(7, 14),
+                                new Point(1, 9),
+                                new Point(9, 9),
+                            }
+                        );
+                        break;
+                    case Glyph.Card:
+                        g.DrawRectangle(pen, 2, 5, 20, 14);
+                        g.DrawLine(pen, 2, 10, 22, 10);
+                        g.DrawLine(pen, 6, 15, 10, 15);
                         break;
                     case Glyph.Key:
                         g.DrawEllipse(pen, 3, 3, 10, 10);

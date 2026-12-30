@@ -271,6 +271,37 @@ partial class Island
         {
             var app = (Island)
                 System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(Island));
+            Check(
+                SearchPosition(new Rectangle(0, 0, 1920, 1040), new Size(784, 633))
+                    == new Rectangle(568, 397, 784, 633),
+                "Center native search"
+            );
+            Check(
+                SearchPosition(new Rectangle(0, 0, 1920, 1040), new Size(1920, 1040)).IsEmpty,
+                "Leave full screen search alone"
+            );
+            var nativePanel = StartContent(Rectangle.FromLTRB(-11, 395, 660, 1052), new Size(1920, 1040));
+            Check(
+                GripPanel(new Rectangle(0, 0, 1920, 1040), new Rectangle(644, 403, 8, 8)) == nativePanel,
+                "Hidden Start matches open panel"
+            );
+            Check(
+                GripPanel(new Rectangle(636, -10, 1920, 1040), new Rectangle(1280, 393, 8, 8)) == nativePanel,
+                "Start stable after reopen"
+            );
+            Check(nativePanel == new Rectangle(0, 407, 648, 633), "Native Start shadow excluded");
+            Check(
+                StartPositionFor(new Rectangle(0, 0, 1920, 1040), nativePanel, 10) == new Point(636, -10),
+                "Native Start centered"
+            );
+            Check(
+                StartPositionFor(new Rectangle(-1920, 0, 1920, 1040), nativePanel, 10).X == -1284,
+                "Start secondary monitor"
+            );
+            Check(
+                StartContent(new Rectangle(0, 0, 1920, 1040), new Size(1920, 1040)).IsEmpty,
+                "Skip full-screen Start"
+            );
             foreach (
                 string field in new[]
                 {
@@ -1541,15 +1572,20 @@ partial class Island
                     Snap(form, "folders");
                     form.SelectTab(0);
                     Pump(280);
+                    var newerVersion = new Version(
+                        RunningVersion.Major,
+                        RunningVersion.Minor,
+                        RunningVersion.Build + 1
+                    );
                     Check(
                         ReleaseVersion("v1.10.8") < RunningVersion
-                            && ReleaseVersion("1.11.1") == RunningVersion
-                            && ReleaseVersion("v1.11.2") > RunningVersion
-                            && ReleaseVersion("v1.11.2-beta") == null,
+                            && ReleaseVersion(RunningVersion.ToString(3)) == RunningVersion
+                            && ReleaseVersion("v" + newerVersion) > RunningVersion
+                            && ReleaseVersion("v" + newerVersion + "-beta") == null,
                         "Numeric stable releases"
                     );
-                    app.latest = ReleaseVersion("v1.11.2");
-                    app.updateStatus = "Доступна версия 1.11.2";
+                    app.latest = ReleaseVersion("v" + newerVersion);
+                    app.updateStatus = "Доступна версия " + newerVersion;
                     Check(app.Outdated, "Outdated label");
                     foreach (int i in new[] { 0, 1, 4, 6, 5 })
                     {

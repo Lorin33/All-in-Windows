@@ -69,7 +69,7 @@ partial class Island
             { "eol_water_exit", "Водный выход" },
             { "secret_note_povod", "Записка · Повод" },
             { "labir_exit", "Выход из лабиринта" },
-            { "labyrinth_secret_tagilla_key", "Ключ Тагиллы" },
+            { "labyrinth_secret_tagilla_key", "Ключ Ариадны" },
             { "Sandbox_VExit", "Авто" },
             { "Sandbox_VExit_UN", "Авто ООН" },
             { "Sniper_exit", "Сигнальная ракета" },
@@ -171,8 +171,17 @@ partial class Island
                     if (row.Length == 0)
                         continue;
                     var v = row.Split(',');
-                    var p = ProjectAt(int.Parse(v[0]), int.Parse(v[1]));
-                    int k = int.Parse(v[2]);
+                    var p = ProjectAt(
+                        double.Parse(v[0], CultureInfo.InvariantCulture),
+                        double.Parse(v[1], CultureInfo.InvariantCulture)
+                    );
+                    int level = int.Parse(v[2]);
+                    int k = int.Parse(v[3]);
+                    if (k >= 8)
+                    {
+                        list.Add(Reference(p, level, k, v.Length > 4 ? v[4] : "Black Division"));
+                        continue;
+                    }
                     if (k == 7)
                     {
                         stops.Add(p);
@@ -185,10 +194,10 @@ partial class Island
                                 p.X,
                                 p.Y,
                                 k,
-                                v[3],
+                                v[4],
                                 Side.Both,
                                 1,
-                                0,
+                                level,
                                 new Guide(
                                     Fare.All,
                                     "Возможная зона появления.",
@@ -199,19 +208,22 @@ partial class Island
                         continue;
                     }
                     var side =
-                        v.Length < 4 ? Side.Both
-                        : v[3] == "pmc" ? Side.Pmc
-                        : v[3] == "scav" ? Side.Scav
+                        v.Length < 5 ? Side.Both
+                        : v[4] == "pmc" ? Side.Pmc
+                        : v[4] == "scav" ? Side.Scav
                         : Side.Both;
                     if (k == 0)
                     {
-                        string raw = v[4],
+                        string raw = v[5],
                             n = raw.ToLowerInvariant();
-                        int cost = int.Parse(v[5]);
+                        int cost = int.Parse(v[6]);
                         var kind =
                             cost >= 100 || n.Contains("v-ex") || n.Contains("vexit") || n.Contains("_auto")
                                 ? Fare.Paid
-                            : n.Contains("coop") || n.Contains("cooperation") || n == "tunnel_shared"
+                            : n.Contains("совм.")
+                            || n.Contains("coop")
+                            || n.Contains("cooperation")
+                            || n == "tunnel_shared"
                                 ? Fare.Coop
                             : cost > 0
                             || n.Contains("secret")
@@ -236,7 +248,7 @@ partial class Island
                                 caption,
                                 side,
                                 1,
-                                0,
+                                level,
                                 new Guide(
                                     kind,
                                     kind == Fare.Paid ? "Платный выход. Сверьте тариф в рейде."
@@ -258,7 +270,9 @@ partial class Island
                                     : k == 3 ? "Запертая дверь"
                                     : k == 2 ? "Медикаменты"
                                     : "Контейнер",
-                                side
+                                side,
+                                1,
+                                level
                             )
                         );
                 }
@@ -272,7 +286,7 @@ partial class Island
             extraZones = new List<Spot>();
         readonly List<PointF> stops = new List<PointF>();
         readonly Dictionary<int, List<Spot>> pinSets = new Dictionary<int, List<Spot>>();
-        readonly Dictionary<int, List<PointF>> routes = new Dictionary<int, List<PointF>>();
+        readonly Dictionary<int, List<Waypoint>> routes = new Dictionary<int, List<Waypoint>>();
         string MapTitle
         {
             get
@@ -292,13 +306,16 @@ partial class Island
             choosing = false;
             if (fetching || mapId == id)
                 return;
+            RestoreRoute();
             pinSets[mapId] = manual;
             routes[mapId] = route;
             if (!pinSets.TryGetValue(id, out manual))
                 manual = new List<Spot>();
             if (!routes.TryGetValue(id, out route))
-                route = new List<PointF>();
+                route = new List<Waypoint>();
             mapId = id;
+            step = 0;
+            mines = DefaultMines;
             woods = id == 1;
             plan = id < 2 ? null : atlas[id - 2];
             extra.Clear();
@@ -312,6 +329,7 @@ partial class Island
                 }
             if (plan != null)
                 plan.Load(extra, extraZones, stops);
+            ConfigureFeatures();
             transit = false;
             choosing = false;
             exitsOnly = false;
@@ -322,8 +340,9 @@ partial class Island
             offsetX = offsetY = 0;
             if (terrain != null)
                 terrain.Dispose();
+            LoadFields();
             terrain = ReadLayer(0);
-            SetLayer(0);
+            SetLayer(showBosses && MapKey == "interchange" ? 2 : 0);
             Text = "AIW · " + MapTitle;
         }
 
@@ -360,31 +379,22 @@ partial class Island
 
         void TransitLabels(Graphics g)
         {
-            if (!transit || exitsOnly || !HasStops)
+            if (layer != 0 || !transit || exitsOnly || !HasStops)
                 return;
-            foreach (var s in stops)
-            {
-                var p = Point.Round(Pixel(s));
-                if (!viewport.Contains(p))
-                    continue;
-                var r = new Rectangle(p.X - 19, p.Y - 10, 38, 20);
-                Fill(g, r, 6, C(0x102e28));
-                Txt(g, "БТР", r, 12, C(0x90ffd1), true, 1);
-                occupied.Add(r);
-            }
+            DrawStopNames(g);
         }
 
-        Bitmap VectorImage()
+        Bitmap VectorImage(int floor)
         {
             var doc = new XmlDocument { XmlResolver = null };
             using (
                 var reader = XmlReader.Create(
-                    plan.FileName,
+                    VectorFile(floor),
                     new XmlReaderSettings
                     {
                         DtdProcessing = DtdProcessing.Prohibit,
                         XmlResolver = null,
-                        MaxCharactersInDocument = 2000000,
+                        MaxCharactersInDocument = 18000000,
                     }
                 )
             )
@@ -398,10 +408,28 @@ partial class Island
             {
                 using (var g = Graphics.FromImage(bmp))
                 {
-                    g.Clear(C(0x283832));
+                    g.Clear(floor == 0 ? C(0x283832) : Color.Transparent);
                     g.ScaleTransform((float)(bmp.Width / width), (float)(1800 / height));
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    foreach (XmlElement group in doc.SelectNodes("//*[@id='Ground_Level']/*"))
+                    string groupId =
+                        floor == 0 ? (plan.Vector ? "ground" : "Ground_Level") : LevelAt(floor).Source;
+                    var rootGroup = doc.SelectSingleNode("//*[@id='" + groupId + "']");
+                    if (rootGroup == null)
+                        throw new InvalidDataException("Missing map level");
+                    var groups = new List<XmlElement>();
+                    foreach (XmlNode node in rootGroup.ChildNodes)
+                        if (node is XmlElement)
+                            groups.Add((XmlElement)node);
+                    if (floor != 0)
+                    {
+                        var stairs = groups.FindAll(e => e.GetAttribute("class") == "stairs");
+                        foreach (var e in stairs)
+                        {
+                            groups.Remove(e);
+                            groups.Add(e);
+                        }
+                    }
+                    foreach (XmlElement group in groups)
                     {
                         string c = group.GetAttribute("class");
                         if (c.Contains("danger"))
@@ -409,7 +437,10 @@ partial class Island
                         using (
                             var ink = new SolidBrush(
                                 C(
-                                    c == "water" ? 0x254967
+                                    c == "stairs" ? 0xffc356
+                                    : c == "floor" ? 0x9ca99e
+                                    : c.Contains("building") ? 0x746e5f
+                                    : c == "water" ? 0x254967
                                     : c == "building" ? 0x988a70
                                     : c == "rock" ? 0x777362
                                     : c == "tarmac" ? 0x626568
@@ -420,12 +451,20 @@ partial class Island
                             )
                         )
                         {
-                            foreach (
-                                XmlElement el in group.SelectNodes(
-                                    "descendant-or-self::*[local-name()='path']"
-                                )
-                            )
+                            foreach (var el in FloorPaths(doc, group))
                             {
+                                if (plan.Vector)
+                                {
+                                    string cls = el.GetAttribute("class");
+                                    if (
+                                        el.GetAttribute("id") == "border_path"
+                                        || cls.Contains("hazard")
+                                        || c == "tm-quests"
+                                        || c == "tm-boundary"
+                                    )
+                                        continue;
+                                    ink.Color = ChartColor(cls.Length == 0 ? c : cls);
+                                }
                                 var path = System
                                     .Windows.Media.Geometry.Parse(el.GetAttribute("d"))
                                     .GetFlattenedPathGeometry();
@@ -466,6 +505,7 @@ partial class Island
                                         if (f.IsClosed)
                                             shape.CloseFigure();
                                     }
+                                    ApplyTranslation(el, shape);
                                     if (shape.PointCount > 0)
                                     {
                                         if (c == "map_border" || c == "fence" || c == "railroad")
@@ -491,11 +531,11 @@ partial class Island
             }
         }
 
-        void DrawVector(Graphics g)
+        void DrawVector(Graphics g, TileSet image)
         {
             var a = Pixel(plan.ProjectAt(plan.D[2], plan.D[3]));
             var b = Pixel(plan.ProjectAt(plan.D[0], plan.D[1]));
-            g.DrawImage(terrain.Images[Point.Empty], RectangleF.FromLTRB(a.X, a.Y, b.X, b.Y));
+            g.DrawImage(image.Images[Point.Empty], RectangleF.FromLTRB(a.X, a.Y, b.X, b.Y));
         }
     }
 }

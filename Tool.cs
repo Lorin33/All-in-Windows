@@ -12,8 +12,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyCompany("Lorin")]
 [assembly: System.Reflection.AssemblyProduct("All in Windows")]
 [assembly: System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly: System.Reflection.AssemblyVersion("1.11.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.11.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.12.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.12.0.0")]
 
 partial class Island : Form
 {
@@ -470,6 +470,7 @@ partial class Island : Form
         public TraySurface(bool interactive, bool magnifier = false)
         {
             search = magnifier;
+
             button = interactive;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
@@ -1437,6 +1438,7 @@ partial class Island : Form
         {
             Animate();
         };
+
         magnifier.Pressed += OpenSearch;
         chip.Pressed += ToggleTray;
         chip.MouseClick += delegate(object sender, MouseEventArgs e)
@@ -2034,6 +2036,8 @@ partial class Island : Form
             SetSearchIcon(true, wideSearch != zero);
             searchCheck.Restart();
         }
+        CenterNativeStart();
+        StyleSearch();
         if (HoldLayout())
         {
             AlignGroup();
@@ -2083,6 +2087,7 @@ partial class Island : Form
 
     public void Restore()
     {
+        RestoreStart();
         slide = null;
         lastBarY = int.MinValue;
         if (locationHook != zero)
@@ -2475,6 +2480,7 @@ partial class Island : Form
         {
             quick.Hide();
             magnifier.Hide();
+
             HideChip();
             tileMask.Hide();
             Hide();
@@ -2488,6 +2494,7 @@ partial class Island : Form
         {
             quick.Hide();
             magnifier.Hide();
+
             HideChip();
             tileMask.Hide();
             Hide();
@@ -2518,6 +2525,7 @@ partial class Island : Form
         {
             if (wideSearch != zero && glassX >= 0)
                 PlaceSearch(r, bar);
+
             return;
         }
         bool nativeStrip = parent.Left - r.Left > originalWidth + 4 && collapsed.Count == 0;
@@ -2573,6 +2581,7 @@ partial class Island : Form
         foreach (var button in pinnedPrefix)
             MoveButton(button.Key, r, button.Value);
         PlaceSearch(r, bar);
+
         if (single && !oneScreen)
             for (
                 IntPtr side = zero;

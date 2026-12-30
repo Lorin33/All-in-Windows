@@ -274,11 +274,21 @@ partial class Island
         {
             Fill(g, new Rectangle(499, 11, 122, 490), 12, C(0x202623));
             Txt(g, "СЛОИ", new Rectangle(513, 15, 100, 30), 12, muted, true, 0, "Consolas");
-            string[] names = { "Выходы", "Лут", "Медицина", "Ключи", "Боссы", "Спавны" };
+            string[] names =
+            {
+                "Выходы",
+                "Лут",
+                "Медицина",
+                mapId == 9 ? "Двери"
+                : mapId == 11 ? "Задания"
+                : "Ключи",
+                "Боссы",
+                "Спавны",
+            };
             for (int i = 0; i < 6; i++)
             {
                 int k = i;
-                var r = new Rectangle(505, 54 + i * (HasStops ? 54 : 61), 110, HasStops ? 47 : 52);
+                var r = new Rectangle(505, 54 + i * (Compact ? 54 : 61), 110, Compact ? 47 : 52);
                 bool on =
                     exitsOnly ? i == 0
                     : i == 5 ? showStarts
@@ -305,13 +315,26 @@ partial class Island
                         if (k == 5)
                         {
                             showStarts = !showStarts;
-                            if (showStarts && layer != 0)
+                            if (
+                                showStarts
+                                && layer != 0
+                                && !extra.Exists(s => s.Group == SpawnGroup && s.Floor == layer)
+                            )
                                 SetLayer(0);
                         }
                         else if (k == 4)
                         {
                             showBosses = !showBosses;
-                            if (showBosses && layer != 0)
+                            if (
+                                showBosses
+                                && extraZones.Count > 0
+                                && (
+                                    (MapKey == "interchange" && layer == 0)
+                                    || !extraZones.Exists(s => s.Floor == layer)
+                                )
+                            )
+                                SetLayer(MapKey == "interchange" ? 2 : extraZones[0].Floor);
+                            else if (showBosses && plan == null && layer != 0)
                                 SetLayer(0);
                         }
                         else
@@ -335,15 +358,18 @@ partial class Island
                 if (on)
                     Fill(g, new Rectangle(r.X, r.Y + 12, 3, 28), 1, ink);
             }
+            FeatureControls(g);
             if (HasStops)
                 Button(
                     g,
-                    new Rectangle(505, 378, 110, 43),
+                    new Rectangle(505, 376, 110, marked.Count > 0 ? 22 : 45),
                     "Остановки БТР",
                     "Статические остановки БТР",
                     delegate
                     {
                         transit = !transit;
+                        if (transit)
+                            SetLayer(0);
                         exitsOnly = false;
                         UpdateSpots();
                     },
@@ -354,12 +380,15 @@ partial class Island
                 );
             Button(
                 g,
-                new Rectangle(505, 435, 110, 35),
+                new Rectangle(505, 464, 110, 32),
                 "Сброс слоёв",
                 "Вернуть исходные фильтры",
                 delegate
                 {
                     transit = false;
+                    mines = DefaultMines;
+                    showMarked = cards = labNotes = true;
+                    division = false;
                     showBosses = showStarts = exitsOnly = false;
                     for (int i = 0; i < 4; i++)
                         shown[i] = true;
@@ -378,10 +407,13 @@ partial class Island
         void Filters(Graphics g)
         {
             Sidebar(g);
+            MineButton(g);
             if (choosing)
                 return;
             if (exitsOnly)
                 ExitFilters(g);
+            else if (Available.Length > 1)
+                LevelBar(g);
             else if (showStarts && layer == 0)
             {
                 DrawGlyph(g, Glyph.Start, 28, 79, 20, spawnInk);

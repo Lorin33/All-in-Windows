@@ -4,7 +4,7 @@ cd /d "%~dp0"
 if not exist build mkdir build || exit /b 1
 cd build || exit /b 1
 set "CSC=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-set "FILES=..\Tool.cs ..\Monitor.cs ..\Home.cs ..\Integrations.cs ..\Connections.cs ..\Player.cs ..\GameInfo.cs ..\MediaBridge.cs ..\SessionVolume.cs ..\Updates.cs ..\Removal.cs ..\GameTool.cs ..\GameCards.cs ..\RaidMap.cs ..\RaidIntel.cs ..\RaidAtlas.cs ..\RaidRegions.cs ..\RaidData.cs ..\RaidTerrain.cs ..\Quality.cs ..\Utilities.cs ..\ShellLayout.cs"
+set "FILES=..\Tool.cs ..\Monitor.cs ..\Home.cs ..\Integrations.cs ..\Connections.cs ..\Player.cs ..\GameInfo.cs ..\MediaBridge.cs ..\SessionVolume.cs ..\Updates.cs ..\Removal.cs ..\GameTool.cs ..\GameCards.cs ..\RaidMap.cs ..\RaidIntel.cs ..\RaidAtlas.cs ..\RaidLevels.cs ..\RaidFeatures.cs ..\Launcher.cs ..\RaidRegions.cs ..\RaidData.cs ..\RaidTerrain.cs ..\Quality.cs ..\Utilities.cs ..\ShellLayout.cs"
 set "COMPILER_FLAGS=/nologo"
 set "COMPILER_FLAGS=%COMPILER_FLAGS% /codepage:65001"
 set "COMPILER_FLAGS=%COMPILER_FLAGS% /win32manifest:..\WinTool.manifest"
