@@ -12,8 +12,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyCompany("Lorin")]
 [assembly: System.Reflection.AssemblyProduct("All in Windows")]
 [assembly: System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly: System.Reflection.AssemblyVersion("1.12.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.12.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.12.6.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.12.6.0")]
 
 partial class Island : Form
 {
@@ -2107,6 +2107,7 @@ partial class Island : Form
         lastQuickBar = Rectangle.Empty;
         spanAge.Reset();
         pendingTotal = lastTotal = 0;
+        searchIsland = Rectangle.Empty;
         quick.Hide();
         tileMask.Hide();
         RestoreTray();
@@ -2576,6 +2577,8 @@ partial class Island : Form
         if (pos == 0)
             left = parent.Left - prefix;
         RememberButton(list);
+        // The same midpoint as the painted island, including when its background is off.
+        searchIsland = new Rectangle(left, r.Top, total, r.Height);
         PinGroup(list, left - r.Left, prefix, r.Width);
         MoveButton(list, parent, pos);
         foreach (var button in pinnedPrefix)

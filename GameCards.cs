@@ -6,15 +6,66 @@ using System.Windows.Forms;
 
 partial class Island
 {
-    sealed partial class Home
+    static void GameFrame(Form form, Rectangle handle)
     {
-        // Demo state belongs to this window only. No clients or game files are queried.
+        form.FormBorderStyle = FormBorderStyle.None;
+        Action round = delegate
+        {
+            if (form.WindowState == FormWindowState.Minimized)
+                return;
+            if (form.WindowState == FormWindowState.Maximized)
+            {
+                form.Region = null;
+                return;
+            }
+            using(var path=Round(new Rectangle(0,0,form.Width,form.Height),34)) form.Region = new Region(path);
+        };
+        round();
+        form.SizeChanged += delegate
+        {
+            round();
+        };
+        form.Paint += (s, e) =>
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var outline = Round(new Rectangle(1, 1, form.Width - 3, form.Height - 3), 32))
+            using (var pen = new Pen(C(0x343b4b)))
+                e.Graphics.DrawPath(pen, outline);
+        };
+        bool held = false;
+        Point start = Point.Empty;
+        form.MouseDown += (s, e) =>
+        {
+            if (e.Button == MouseButtons.Left && handle.Contains(e.Location))
+            {
+                held = true;
+                start = e.Location;
+                form.Capture = true;
+            }
+        };
+        form.MouseUp += delegate
+        {
+            held = false;
+        };
+        form.MouseCaptureChanged += delegate
+        {
+            if (!form.Capture)
+                held = false;
+        };
+        form.MouseMove += (s, e) =>
+        {
+            if (held && form.WindowState == FormWindowState.Normal)
+                form.Location = new Point(form.Left + e.X - start.X, form.Top + e.Y - start.Y);
+        };
+    }
+
+    sealed partial class Home
+    { // Stopwatch and counter state belongs to this window only.
         readonly GameCard[] cards =
         {
             new GameCard("Escape from Tarkov", "Tarkov", "Рейды", 0x222722, 0x92815a, 0xf0cd91),
             new GameCard("STALCRAFT", "Stalcraft", "Вылазки", 0x2d1f20, 0xb64c29, 0xff9a62),
-            new GameCard("Genshin Impact", "Genshin", "Забеги", 0x1e2240, 0x5577bb, 0xbce7ff),
-        };
+            };
         int openCard = -1;
         readonly Timer demoPulse = new Timer { Interval = 500 };
 
@@ -64,15 +115,7 @@ partial class Island
                     using (var light = new SolidBrush(Color.FromArgb(135, Accent)))
                         g.FillEllipse(
                             light,
-                            resource == "Genshin" ? 412 : 401,
-                            15,
-                            resource == "Genshin" ? 28 : 48,
-                            resource == "Genshin" ? 28 : 48
-                        );
-                    if (resource == "Genshin")
-                        Mountains(g);
-                    else
-                        Industrial(g, resource == "Stalcraft");
+                            401,15,48,48);Industrial(g, resource == "Stalcraft");
                     using (
                         var fade = new LinearGradientBrush(
                             new Rectangle(0, 0, 566, 108),
@@ -208,71 +251,7 @@ partial class Island
                 }
             }
 
-            void Mountains(Graphics g)
-            {
-                var rng = new Random(102);
-                using (var stars = new SolidBrush(Color.FromArgb(235, 255, 243, 210)))
-                {
-                    for (int i = 0; i < 38; i++)
-                    {
-                        int x = rng.Next(285, 562),
-                            y = rng.Next(5, 65),
-                            s = i % 6 == 0 ? 4 : 1;
-                        g.FillPolygon(
-                            stars,
-                            new[]
-                            {
-                                new Point(x, y - s * 2),
-                                new Point(x + 1, y - 1),
-                                new Point(x + s, y),
-                                new Point(x + 1, y + 1),
-                                new Point(x, y + s * 2),
-                                new Point(x - 1, y + 1),
-                                new Point(x - s, y),
-                                new Point(x - 1, y - 1),
-                            }
-                        );
-                    }
-                }
-                for (int layer = 0; layer < 3; layer++)
-                {
-                    using (var brush = new SolidBrush(Color.FromArgb(100 + layer * 70, Base)))
-                    {
-                        for (int x = 236; x < 600; x += 32)
-                        {
-                            int top = rng.Next(32, 66) + layer * 17;
-                            g.FillPolygon(
-                                brush,
-                                new[]
-                                {
-                                    new Point(x - 47, 108),
-                                    new Point(x - 7, top + 9),
-                                    new Point(x, top),
-                                    new Point(x + 12, top + 18),
-                                    new Point(x + 20, top + 20),
-                                    new Point(x + 57, 108),
-                                }
-                            );
-                        }
-                    }
-                }
-                using (var brush = new SolidBrush(Base))
-                {
-                    for (int n = 0; n < 3; n++)
-                    {
-                        int x = 463 + n * 11,
-                            y = n == 1 ? 21 : 40;
-                        g.FillRectangle(brush, x - 4, y + 17, 8, 50);
-                        g.FillPolygon(
-                            brush,
-                            new[] { new Point(x - 7, y + 20), new Point(x, y), new Point(x + 7, y + 20) }
-                        );
-                    }
-                }
-            }
-        }
-
-        void GameList(Graphics g)
+            } void GameList(Graphics g)
         {
             int y = 214;
             int height = openCard < 0 ? 108 : 88;
@@ -331,31 +310,12 @@ partial class Island
                         SyncTimers();
                     }
                 );
-                if (index == 0 && expanded)
+                if (expanded)
                 {
-                    var mapButton = new Rectangle(644, y + height + 34, 136, 36);
-                    Fill(g, mapButton, 10, mapButton.Contains(pointer) ? C(0xffdb94) : card.Accent);
-                    Txt(
-                        g,
-                        "\uE909",
-                        new Rectangle(mapButton.X + 6, mapButton.Y, 33, 36),
-                        17,
-                        card.Base,
-                        false,
-                        1,
-                        "Segoe MDL2 Assets"
-                    );
-                    Txt(
-                        g,
-                        "Мини-карта",
-                        new Rectangle(mapButton.X + 39, mapButton.Y, 97, 36),
-                        15,
-                        card.Base,
-                        true
-                    );
-                    Hit(mapButton, app.OpenRaidMap);
-                }
-                y += height;
+                    int programs = y + height;
+                    if (index == 0)
+                        DemoButton(g, 644, programs + 36, 136, "Мини-карта", card.Accent, app.OpenRaidMap);
+                    else DemoButton(g,644,programs+36,136,"Калькулятор",card.Accent,app.OpenStal);} y += height;
                 if (expanded)
                 {
                     DrawPrograms(g, card, y);
@@ -376,7 +336,6 @@ partial class Island
 
         void DrawPrograms(Graphics g, GameCard card, int y)
         {
-            bool eft = card == cards[0];
             var elapsed = card.Clock.Elapsed;
             string time = string.Format(
                 "{0:00}:{1:00}:{2:00}",
@@ -385,21 +344,12 @@ partial class Island
                 elapsed.Seconds
             );
             Txt(g, "Секундомер", new Rectangle(252, y + 6, 172, 26), 13, card.Accent, true);
-            Txt(
-                g,
-                time,
-                new Rectangle(252, y + 36, eft ? 91 : 109, 33),
-                eft ? 17 : 20,
-                white,
-                true,
-                0,
-                "Consolas"
-            );
+            Txt(g, time, new Rectangle(252, y + 36, 91, 33), 17, white, true, 0, "Consolas");
             DemoButton(
                 g,
-                eft ? 344 : 364,
+                344,
                 y + 36,
-                eft ? 62 : 78,
+                62,
                 card.Clock.IsRunning ? "Пауза" : "Старт",
                 card.Accent,
                 delegate
@@ -413,9 +363,9 @@ partial class Island
             );
             DemoButton(
                 g,
-                eft ? 411 : 448,
+                411,
                 y + 36,
-                eft ? 62 : 76,
+                62,
                 "Сброс",
                 card.Accent,
                 delegate
@@ -424,13 +374,13 @@ partial class Island
                     SyncTimers();
                 }
             );
-            Fill(g, new Rectangle(eft ? 482 : 545, y + 15, 1, 59), 0, Color.FromArgb(42, white));
-            Txt(g, card.CounterLabel, new Rectangle(eft ? 495 : 569, y + 6, 124, 26), 13, card.Accent, true);
+            Fill(g, new Rectangle(482, y + 15, 1, 59), 0, Color.FromArgb(42, white));
+            Txt(g, card.CounterLabel, new Rectangle(495, y + 6, 124, 26), 13, card.Accent, true);
             DemoButton(
                 g,
-                eft ? 495 : 569,
+                495,
                 y + 36,
-                eft ? 34 : 38,
+                34,
                 "−",
                 card.Accent,
                 delegate
@@ -439,20 +389,12 @@ partial class Island
                         card.Count--;
                 }
             );
-            Txt(
-                g,
-                card.Count.ToString(),
-                new Rectangle(eft ? 530 : 609, y + 36, eft ? 60 : 74, 32),
-                eft ? 15 : 19,
-                white,
-                true,
-                1
-            );
+            Txt(g, card.Count.ToString(), new Rectangle(530, y + 36, 60, 32), 15, white, true, 1);
             DemoButton(
                 g,
-                eft ? 591 : 685,
+                591,
                 y + 36,
-                eft ? 34 : 38,
+                34,
                 "+",
                 card.Accent,
                 delegate
@@ -461,10 +403,6 @@ partial class Island
                         card.Count++;
                 }
             );
-            if (eft)
-                return;
-            Fill(g, new Rectangle(724, y + 9, 56, 22), 8, Color.FromArgb(35, card.Accent));
-            Txt(g, "ДЕМО", new Rectangle(724, y + 9, 56, 22), 11, card.Accent, true, 1);
         }
     }
 }

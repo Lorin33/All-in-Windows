@@ -7,6 +7,28 @@ using System.Windows.Forms;
 
 partial class Island
 {
+    static GraphicsPath MapOutline(Size bounds, int inset)
+    {
+        int a = inset,
+            b = bounds.Width - inset,
+            c = bounds.Height - inset;
+        var path = new GraphicsPath();
+        path.AddPolygon(
+            new[]
+            {
+                new Point(a + 13, a),
+                new Point(b - 13, a),
+                new Point(b, a + 13),
+                new Point(b, c - 13),
+                new Point(b - 13, c),
+                new Point(a + 13, c),
+                new Point(a, c - 13),
+                new Point(a, a + 13),
+            }
+        );
+        return path;
+    }
+
     RaidMap raidMap;
 
     void OpenRaidMap()
@@ -811,24 +833,7 @@ partial class Island
 
         GraphicsPath Frame(int inset)
         {
-            int a = inset,
-                b = Width - inset,
-                c = Height - inset;
-            var path = new GraphicsPath();
-            path.AddPolygon(
-                new[]
-                {
-                    new Point(a + 13, a),
-                    new Point(b - 13, a),
-                    new Point(b, a + 13),
-                    new Point(b, c - 13),
-                    new Point(b - 13, c),
-                    new Point(a + 13, c),
-                    new Point(a, c - 13),
-                    new Point(a, a + 13),
-                }
-            );
-            return path;
+            return MapOutline(Size, inset);
         }
 
         protected override void Dispose(bool disposing)

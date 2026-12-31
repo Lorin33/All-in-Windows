@@ -280,6 +280,44 @@ partial class Island
                 SearchPosition(new Rectangle(0, 0, 1920, 1040), new Size(1920, 1040)).IsEmpty,
                 "Leave full screen search alone"
             );
+            Check(
+                SearchVisible(0, 0)
+                    && SearchVisible(2, 0)
+                    && SearchVisible(3, 0)
+                    && !SearchVisible(1, 0)
+                    && !SearchVisible(2, 2),
+                "Search home, results and hidden input"
+            );
+            Check(
+                SearchPosition(
+                    new Rectangle(0, 0, 1920, 918),
+                    new Size(784, 633),
+                    new Rectangle(454, 878, 744, 40)
+                ).Left == 434,
+                "Search home centered over screenshot island"
+            );
+            var searchArea = new Rectangle(0, 0, 1920, 1040);
+            var searchSize = new Size(784, 633);
+            Check(
+                SearchPosition(searchArea, searchSize, new Rectangle(320, 1040, 540, 40)).Left == 198,
+                "Search follows island off center"
+            );
+            Check(
+                SearchPosition(searchArea, searchSize, new Rectangle(320, 1040, 620, 40)).Left == 238,
+                "Search follows growing island"
+            );
+            Check(
+                SearchPosition(searchArea, searchSize, new Rectangle(0, 1040, 200, 40)).Left == 0,
+                "Search stays on left edge"
+            );
+            Check(
+                SearchPosition(
+                    new Rectangle(-1920, 0, 1920, 1040),
+                    searchSize,
+                    new Rectangle(-300, 1040, 240, 40)
+                ).Right == 0,
+                "Search stays on secondary monitor"
+            );
             var nativePanel = StartContent(Rectangle.FromLTRB(-11, 395, 660, 1052), new Size(1920, 1040));
             Check(
                 GripPanel(new Rectangle(0, 0, 1920, 1040), new Rectangle(644, 403, 8, 8)) == nativePanel,
@@ -1418,7 +1456,7 @@ partial class Island
                         (int)counter.GetValue(demoGames.GetValue(1)) == 0,
                         "Stalcraft has a separate counter"
                     );
-                    ClickTest(form, 585, 455);
+                    ClickTest(form, 514, 455);
                     Pump(50);
                     Check(
                         (int)counter.GetValue(demoGames.GetValue(1)) == 0
@@ -1426,11 +1464,17 @@ partial class Island
                         "Counters stay independent and non-negative"
                     );
                     Snap(form, "game-stalcraft");
-                    ClickTest(form, 464, 550);
-                    Pump(60);
-                    Check((int)openCard.GetValue(form) == 2, "Genshin replaces Stalcraft");
-                    Snap(form, "game-genshin");
-                    ClickTest(form, 464, 448);
+                    ClickTest(form, 702, 455);
+                    Pump(180);
+                    Check(app.scBuild != null && app.scBuild.Visible, "Stalcraft calculator opens");
+                    app.scBuild.Verify();
+                    app.scBuild.Close();
+                    Check(demoGames.Length == 2, "Only Tarkov and Stalcraft");
+                    Check(
+                        find.Invoke(form, new object[] { new Point(703, 423) }) == null,
+                        "No Stalcraft minimap button"
+                    );
+                    ClickTest(form, 464, 350);
                     Pump(60);
                     Check((int)openCard.GetValue(form) == -1, "Game collapses on second click");
                     ClickTest(form, 360, 145);
@@ -1657,7 +1701,12 @@ class Smoke
         try
         {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
-            Island.SmokeTest();
+            if (Environment.GetEnvironmentVariable("AIW_CALCS_ONLY") == "1")
+                Island.CheckOnlineBuilds();
+            else if (Environment.GetEnvironmentVariable("AIW_BUILDS_ONLY") == "1")
+                Island.CheckLocalBuilds();
+            else
+                Island.SmokeTest();
             return 0;
         }
         catch (Exception ex)

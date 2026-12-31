@@ -399,7 +399,7 @@ partial class Island
                 true
             );
             if (games)
-                Txt(g, "3 игры · демо", new Rectangle(box.X + 79, 143, 190, 25), 13, accent);
+                Txt(g, "2 игры", new Rectangle(box.X + 79, 143, 190, 25), 13, accent);
             if (active)
                 Fill(g, new Rectangle(box.X + 111, 186, 54, 3), 1, rose);
             Hit(

@@ -309,7 +309,9 @@ partial class Island
         }
     }
 
-    static Rectangle SearchPosition(Rectangle area, Size size)
+    Rectangle searchIsland;
+
+    static Rectangle SearchPosition(Rectangle area, Size size, Rectangle island = default(Rectangle))
     {
         if (
             size.Width < 300
@@ -319,59 +321,107 @@ partial class Island
         )
             return Rectangle.Empty;
         return new Rectangle(
-            area.Left + (area.Width - size.Width) / 2,
+            Math.Max(
+                area.Left,
+                Math.Min(
+                    area.Right - size.Width,
+                    island.Width > 0
+                        ? island.Left + (int)Math.Round((island.Width - size.Width) / 2.0)
+                        : area.Left + (area.Width - size.Width) / 2
+                )
+            ),
             area.Bottom - size.Height - 10,
             size.Width,
             size.Height
         );
     }
 
+    bool searchMoved;
+
     void RestoreSearch()
     {
-        if (searchMask == zero)
+        if (!searchMoved && searchMask == zero)
             return;
         if (IsSearchPane(searchPane))
         {
-            var tmp = CreateRectRgn(0, 0, 0, 0);
-            if (tmp != zero)
+            if (searchMask != zero)
             {
-                if (GetWindowRgn(searchPane, tmp) > 0 && EqualRgn(tmp, searchMask))
-                    SetWindowRgn(searchPane, zero, true);
-                DeleteObject(tmp);
+                var tmp = CreateRectRgn(0, 0, 0, 0);
+                if (tmp != zero)
+                {
+                    if (GetWindowRgn(searchPane, tmp) > 0 && EqualRgn(tmp, searchMask))
+                        SetWindowRgn(searchPane, zero, true);
+                    DeleteObject(tmp);
+                }
             }
-            if (Rect(searchPane) == styledSearch)
+            if (searchMoved && Rect(searchPane) == styledSearch)
                 SetWindowPos(searchPane, zero, originalSearch.Left, originalSearch.Top, 0, 0, 0x4015);
         }
-        DeleteObject(searchMask);
+        DropSearchMask();
+        searchMoved = false;
+    }
+
+    void DropSearchMask()
+    {
+        if (searchMask != zero)
+            DeleteObject(searchMask);
         searchMask = zero;
+    }
+
+    // NULLREGION is the invisible text input surface used by Start.
+    // A rectangular or complex region still represents a visible search panel.
+    static bool SearchVisible(int kind, int cloak)
+    {
+        return cloak == 0 && kind != 1;
     }
 
     void StyleSearch()
     {
         if (!customStart || paused)
             return;
-        var h = GetForegroundWindow();
-        if (h != searchPane)
+        var active = GetForegroundWindow();
+        if (
+            active != searchPane
+            && active != startWindow
+            && GetClass(active) == "Windows.UI.Core.CoreWindow"
+            && IsSearchPane(active)
+        )
         {
             RestoreSearch();
-            if (GetClass(h) != "Windows.UI.Core.CoreWindow" || h == startWindow)
-                return;
-            if (searchRetry > 0)
-            {
-                searchRetry--;
-                return;
-            }
-            if (!IsSearchPane(h))
-            {
-                searchRetry = 8;
-                return;
-            }
-            searchPane = h;
+            searchPane = active;
         }
-        if (h == zero || !IsWindowVisible(h))
+        // Search Home can be visible while the shell still has keyboard focus.
+        if (searchPane == zero || !IsWindow(searchPane))
+        {
+            RestoreSearch();
+            if (searchRetry-- > 0)
+                return;
+            searchRetry = 20;
+            for (
+                var next = zero;
+                (next = FindWindowEx(zero, next, "Windows.UI.Core.CoreWindow", null)) != zero;
+
+            )
+            {
+                if (next != startWindow && IsSearchPane(next))
+                {
+                    searchPane = next;
+                    break;
+                }
+            }
+            if (searchPane == zero || !IsWindow(searchPane))
+                return;
+        }
+        var h = searchPane;
+        int hidden;
+        if (!IsWindowVisible(h) || StartCloak(h, 14, out hidden, 4) != 0 || hidden != 0)
+        {
+            RestoreSearch();
             return;
+        }
         var before = Rect(h);
-        var area = Screen.FromHandle(h).WorkingArea;
+        var display = Screen.FromHandle(h);
+        var area = display.WorkingArea;
         if (current != zero && IsWindow(current))
         {
             var bar = Rect(current);
@@ -382,7 +432,11 @@ partial class Island
             )
                 area.Height = bar.Top - area.Top;
         }
-        var target = SearchPosition(area, before.Size);
+        var target = SearchPosition(
+            area,
+            before.Size,
+            display.Bounds.IntersectsWith(searchIsland) ? searchIsland : Rectangle.Empty
+        );
         if (target.IsEmpty)
         {
             RestoreSearch();
@@ -394,26 +448,41 @@ partial class Island
         try
         {
             int kind = GetWindowRgn(h, tmp);
-            if (searchMask != zero)
+            if (!SearchVisible(kind, hidden))
             {
-                if (EqualRgn(tmp, searchMask) && before == target && target == styledSearch)
-                    return;
                 RestoreSearch();
                 return;
             }
-            if (kind != 0 || !IsSearchPane(h))
+            if (!searchMoved && !IsSearchPane(h))
+            {
+                searchPane = zero;
                 return;
-            var mask = CreateRoundRectRgn(0, 0, before.Width + 1, before.Height + 1, 32, 32);
+            }
+            if (searchMask != zero && !EqualRgn(tmp, searchMask))
+                DropSearchMask();
+            if (!searchMoved)
+                originalSearch = before;
+            if (
+                before.Location != target.Location
+                && !SetWindowPos(h, zero, target.X, target.Y, 0, 0, 0x4015)
+            )
+                return;
+            searchMoved = true;
+            bool resized = styledSearch.Size != target.Size;
+            styledSearch = target;
+            // Never overwrite a region owned by the shell. Alignment is independent of rounding.
+            if (searchMask == zero ? kind != 0 : !resized)
+                return;
+            var mask = CreateRoundRectRgn(0, 0, target.Width + 1, target.Height + 1, 32, 32);
             if (mask == zero)
                 return;
-            if (!SetWindowPos(h, zero, target.X, target.Y, 0, 0, 0x4015) || SetWindowRgn(h, mask, true) == 0)
+            if (SetWindowRgn(h, mask, true) == 0)
             {
                 DeleteObject(mask);
                 return;
             }
-            originalSearch = before;
-            styledSearch = target;
-            searchMask = CreateRoundRectRgn(0, 0, before.Width + 1, before.Height + 1, 32, 32);
+            DropSearchMask();
+            searchMask = CreateRoundRectRgn(0, 0, target.Width + 1, target.Height + 1, 32, 32);
         }
         finally
         {
