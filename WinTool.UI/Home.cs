@@ -6,6 +6,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using WinTool.Core;
+using WinTool.UI;
 
 partial class Island
 {
@@ -249,6 +251,8 @@ partial class Island
         {
             if (inGame || modeTimer.Enabled)
                 FinishMode(false);
+            if (index != tab)
+                gamePage = false;
             if (index == tab)
             {
                 if (index == 1)
@@ -700,6 +704,45 @@ partial class Island
 
         protected override bool ProcessCmdKey(ref Message msg, Keys key)
         {
+            if (popup == null && !modeTimer.Enabled)
+            {
+                if (key == Keys.Escape && !inGame && tab == 1 && gamePage)
+                {
+                    gamePage = false;
+                    Invalidate();
+                    return true;
+                }
+                if (key == Keys.Escape && inGame && openCard >= 0)
+                {
+                    openCard = -1;
+                    SyncTimers();
+                    Invalidate();
+                    return true;
+                }
+                if (!inGame && key == (Keys.Control | Keys.Shift | Keys.Tab))
+                {
+                    SelectTab((tab + tabs.Length - 1) % tabs.Length);
+                    return true;
+                }
+                if (!inGame && key == (Keys.Control | Keys.Tab))
+                {
+                    SelectTab((tab + 1) % tabs.Length);
+                    return true;
+                }
+                if (
+                    !inGame
+                    && ((int)key >= (int)(Keys.Alt | Keys.D1) && (int)key <= (int)(Keys.Alt | Keys.D9))
+                )
+                {
+                    SelectTab((int)key - (int)(Keys.Alt | Keys.D1));
+                    return true;
+                }
+                if (inGame && key == (Keys.Control | Keys.G))
+                {
+                    app.OpenGoonTracker();
+                    return true;
+                }
+            }
             if (key == Keys.F11)
             {
                 Expand(true);
@@ -1106,7 +1149,37 @@ partial class Island
             if (app.Outdated)
                 Txt(g, "Старая версия", new Rectangle(20, 587, 165, 22), 13, C(0xffc279), true);
             g.Restore(footer);
-            Txt(g, tabs[tab], new Rectangle(232 + extraX / 2, 19 + extraY / 2, 440, 48), 28, white, true);
+            string heading = tab == 1 && gamePage ? "Мониторинг   /   FPS и пинг" : tabs[tab];
+            string helper;
+            switch (tab)
+            {
+                case 0:
+                    helper = PanelText.Taskbar(BarState);
+                    break;
+                case 1:
+                    var side = stats.side;
+                    helper = gamePage
+                        ? PanelText.Frames(side.Snapshot, side.target, side.enabled && stats.enabled)
+                        : PanelText.Monitor(stats.enabled, stats.Data, stats.mask);
+                    break;
+                case 4:
+                    helper = app.folderMode
+                        ? "Откройте папку на рабочем столе. Enter — Проводник, F5 — обновить."
+                        : "Включите островки для быстрого просмотра папок рабочего стола.";
+                    break;
+                case 5:
+                    helper = PanelText.Playback(app.music.Snapshot);
+                    break;
+                default:
+                    helper = "Ctrl+Tab — следующий раздел   ·   Ctrl+Space — сменить режим";
+                    break;
+            }
+            if (AccessibleName != heading)
+                AccessibleName = heading;
+            if (AccessibleDescription != helper)
+                AccessibleDescription = helper;
+            Txt(g, heading, new Rectangle(232 + extraX / 2, 11 + extraY / 2, 455, 44), 27, white, true);
+            Txt(g, helper, new Rectangle(235 + extraX / 2, 53 + extraY / 2, 555, 23), 13, muted);
             var content = g.Save();
             g.TranslateTransform(extraX / 2, extraY / 2);
             var st = g.Save();
@@ -1167,6 +1240,11 @@ partial class Island
                     g.DrawPath(pen, border);
         }
 
+        TaskbarState BarState
+        {
+            get { return new TaskbarState(app.paused, app.centered, app.groupTray, app.folded); }
+        }
+
         void BarPage(Graphics g)
         {
             Section(g, 83, 104);
@@ -1180,9 +1258,10 @@ partial class Island
                 )
             )
                 g.FillPath(b, p);
+            var bar = BarState;
             int px =
-                app.paused ? 252
-                : app.centered ? 380
+                bar.Paused ? 252
+                : bar.Centered ? 380
                 : 372;
             if (!app.paused)
             {
@@ -1239,16 +1318,16 @@ partial class Island
                         "Segoe MDL2 Assets"
                     );
             }
-            int ax = app.groupTray ? px + 280 : 654;
+            int ax = bar.Grouped ? px + 280 : 654;
             Fill(
                 g,
-                new Rectangle(ax, 109, app.folded ? 52 : 126, 52),
+                new Rectangle(ax, 109, bar.Folded ? 52 : 126, 52),
                 26,
                 Color.FromArgb(app.alpha * 255 / 100, app.colors[app.tint])
             );
             Txt(
                 g,
-                app.folded ? "\uE76C" : "\uE76B",
+                bar.Folded ? "\uE76C" : "\uE76B",
                 new Rectangle(ax + 3, 109, 42, 52),
                 14 * app.iconScale / 100,
                 white,
@@ -1256,7 +1335,7 @@ partial class Island
                 1,
                 "Segoe MDL2 Assets"
             );
-            if (!app.folded)
+            if (!bar.Folded)
                 Txt(
                     g,
                     "\uE767   \uE701   \uE823",
@@ -1266,6 +1345,19 @@ partial class Island
                     false,
                     1,
                     "Segoe MDL2 Assets"
+                );
+            if (bar.Paused)
+                Button(
+                    g,
+                    543,
+                    116,
+                    203,
+                    "Возобновить",
+                    delegate
+                    {
+                        app.pause.Checked = false;
+                    },
+                    true
                 );
             Section(g, 199, 147);
             Toggle(
@@ -1445,8 +1537,18 @@ partial class Island
                     "Segoe MDL2 Assets"
                 );
                 var v = stats.Data;
-                string s = v == null || v[i] < 0 ? "—" : Math.Round(v[i]) + "%";
-                Txt(g, on ? s : "Выкл.", new Rectangle(r.X + 9, 122, 108, 41), 24, on ? white : muted, true);
+                string s =
+                    v == null ? "Замер…"
+                    : v[i] < 0 ? "Нет данных"
+                    : Math.Round(v[i]) + "%";
+                Txt(
+                    g,
+                    on ? s : "Выкл.",
+                    new Rectangle(r.X + 9, 122, 108, 41),
+                    on && (v == null || v[i] < 0) ? 15 : 24,
+                    on ? white : muted,
+                    true
+                );
                 Hit(
                     r,
                     delegate
@@ -1914,7 +2016,7 @@ partial class Island
             Txt(g, b.note, new Rectangle(255, 280, 505, 39), 16, white, true);
             Txt(
                 g,
-                "Windows может запросить права администратора для FPS.",
+                "Для трассировки кадров PresentMon нужны права администратора.",
                 new Rectangle(255, 321, 515, 32),
                 14,
                 muted

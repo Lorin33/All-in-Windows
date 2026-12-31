@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using WinTool.Core;
 
 partial class Island
 {
@@ -85,249 +86,6 @@ partial class Island
     }
 
     // Each swap chain has its own cadence. A launcher or HUD may present first.
-    sealed class FrameSamples
-    {
-        sealed class Batch
-        {
-            public int frames;
-            public double ms;
-        }
-
-        readonly Dictionary<string, Batch> chains = new Dictionary<string, Batch>();
-        int pidCol = -1,
-            msCol = -1,
-            swapCol = -1,
-            columns;
-        uint active;
-
-        public bool Focus(uint pid)
-        {
-            if (pid == active)
-                return false;
-            active = pid;
-            chains.Clear();
-            return true;
-        }
-
-        public void Add(string line)
-        {
-            if (String.IsNullOrEmpty(line))
-                return;
-            var fields = line.Split(',');
-            if (pidCol < 0 || line.IndexOf("ProcessID", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                int pid = -1,
-                    delta = -1,
-                    swap = -1;
-                for (int i = 0; i < fields.Length; i++)
-                {
-                    switch (fields[i].Trim(' ', '"', '\ufeff').ToLowerInvariant())
-                    {
-                        case "processid":
-                        case "pid":
-                            pid = i;
-                            break;
-                        case "msbetweenpresents":
-                        case "frametime":
-                            delta = i;
-                            break;
-                        case "swapchainaddress":
-                            swap = i;
-                            break;
-                    }
-                }
-                if (pid >= 0 && delta >= 0)
-                {
-                    pidCol = pid;
-                    msCol = delta;
-                    swapCol = swap;
-                    columns = fields.Length;
-                }
-                return;
-            }
-            // Account for commas in the application name (the first column).
-            int extra = fields.Length - columns;
-            uint process;
-            double dt;
-            if (
-                active == 0
-                || extra < 0
-                || !uint.TryParse(fields[pidCol + extra].Trim('"'), out process)
-                || process != active
-                || !double.TryParse(
-                    fields[msCol + extra].Trim('"'),
-                    NumberStyles.Float,
-                    CultureInfo.InvariantCulture,
-                    out dt
-                )
-                || !(dt >= .1 && dt <= 1000)
-            )
-                return;
-            string key = swapCol < 0 ? "" : fields[swapCol + extra];
-            Batch b;
-            if (!chains.TryGetValue(key, out b))
-                chains.Add(key, b = new Batch());
-            b.frames++;
-            b.ms += dt;
-        }
-
-        public int Take()
-        {
-            Batch best = null;
-            foreach (var b in chains.Values)
-                if (best == null || b.frames > best.frames || (b.frames == best.frames && b.ms > best.ms))
-                    best = b;
-            chains.Clear();
-            return best == null ? 0 : (int)Math.Round(1000 * best.frames / best.ms);
-        }
-    }
-
-    // IPv4 RTT for the most active established connection of the foreground process.
-    // Sample Windows counters only. No packet capture or connection probing.
-    sealed class TcpLatency : IDisposable
-    {
-        [DllImport("iphlpapi.dll")]
-        static extern uint GetExtendedTcpTable(
-            IntPtr table,
-            ref int size,
-            bool sort,
-            int family,
-            int type,
-            int reserved
-        );
-
-        [DllImport("iphlpapi.dll")]
-        static extern uint GetPerTcpConnectionEStats(
-            ref Row row,
-            int type,
-            out byte enabled,
-            int a,
-            int b,
-            IntPtr ros,
-            int c,
-            int d,
-            [Out] uint[] data,
-            int e,
-            int size
-        );
-
-        [DllImport("iphlpapi.dll")]
-        static extern uint SetPerTcpConnectionEStats(
-            ref Row row,
-            int type,
-            ref byte enabled,
-            int a,
-            int b,
-            int reserved
-        );
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct Row
-        {
-            public uint state,
-                local,
-                port,
-                remote,
-                peer;
-        }
-
-        sealed class Record
-        {
-            public bool owned;
-            public uint count;
-        }
-
-        Dictionary<Row, Record> previous = new Dictionary<Row, Record>();
-
-        static void Release(Row row, Record r)
-        {
-            if (r.owned)
-            {
-                byte off = 0;
-                SetPerTcpConnectionEStats(ref row, 3, ref off, 0, 1, 0);
-            }
-        }
-
-        public void Dispose()
-        {
-            foreach (var pair in previous)
-                Release(pair.Key, pair.Value);
-            previous.Clear();
-        }
-
-        public int Read(uint pid)
-        {
-            int size = 0;
-            if (pid == 0)
-            {
-                Dispose();
-                return -1;
-            }
-            GetExtendedTcpTable(zero, ref size, false, 2, 5, 0);
-            if (size < 4 || size > 16777216)
-                return -1;
-            var ptr = Marshal.AllocHGlobal(size);
-            try
-            {
-                if (GetExtendedTcpTable(ptr, ref size, false, 2, 5, 0) != 0)
-                    return -1;
-                int n = Math.Min(Marshal.ReadInt32(ptr), (size - 4) / 24);
-                var next = new Dictionary<Row, Record>();
-                uint best = 0;
-                int result = -1;
-                for (int i = 0; i < n; i++)
-                {
-                    var p = IntPtr.Add(ptr, 4 + i * 24);
-                    if ((uint)Marshal.ReadInt32(p, 20) != pid)
-                        continue;
-                    var row = (Row)Marshal.PtrToStructure(p, typeof(Row));
-                    if (row.state != 5 || (row.remote & 255) == 127)
-                        continue;
-                    byte enabled;
-                    var path = new uint[40];
-                    if (
-                        GetPerTcpConnectionEStats(ref row, 3, out enabled, 0, 1, zero, 0, 0, path, 0, 160)
-                        != 0
-                    )
-                        continue;
-                    Record r;
-                    bool known = previous.TryGetValue(row, out r);
-                    if (!known)
-                        r = new Record();
-                    if (enabled == 0)
-                    {
-                        byte on = 1;
-                        if (SetPerTcpConnectionEStats(ref row, 3, ref on, 0, 1, 0) != 0)
-                            continue;
-                        r.owned = true;
-                        r.count = 0;
-                    }
-                    else
-                    {
-                        // TCP_ESTATS_PATH_ROD_v0: CountRtt and SmoothedRtt (ms).
-                        uint delta = known && path[32] >= r.count ? path[32] - r.count : 0;
-                        if (delta > best && path[27] < 60000)
-                        {
-                            result = (int)path[27];
-                            best = delta;
-                        }
-                        r.count = path[32];
-                    }
-                    next[row] = r;
-                }
-                foreach (var pair in previous)
-                    if (!next.ContainsKey(pair.Key))
-                        Release(pair.Key, pair.Value);
-                previous = next;
-                return result;
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(ptr);
-            }
-        }
-    }
-
     // Run only on an explicit click. The Windows trace is scoped to this session.
     static void FrameReader(string token)
     {
@@ -453,10 +211,17 @@ partial class Island
 
     static Color PingColor(int milliseconds)
     {
-        return milliseconds < 0 ? C(0x9ca9bb)
-            : milliseconds <= 300 ? C(0x64e2a0)
-            : milliseconds <= 600 ? C(0xffd166)
-            : C(0xff707a);
+        switch (FrameState.Band(milliseconds))
+        {
+            case LatencyBand.Good:
+                return C(0x64e2a0);
+            case LatencyBand.Moderate:
+                return C(0xffd166);
+            case LatencyBand.High:
+                return C(0xff707a);
+            default:
+                return C(0xb7c5d6);
+        }
     }
 
     static string PingText(int milliseconds)
@@ -553,6 +318,10 @@ partial class Island
         }
 
         public string note = "Для измерения нажмите «Запустить FPS»";
+        public FrameState Snapshot
+        {
+            get { return new FrameState(Running, fps, latency); }
+        }
         public bool Running
         {
             get { return reader != null; }
@@ -698,47 +467,9 @@ partial class Island
                     {
                         try
                         {
-                            var addresses = new System.Collections.Generic.List<IPAddress>();
-                            if (pick == 4)
-                                addresses.Add(IPAddress.Parse(address));
-                            else if (pick != 0)
-                                addresses.Add(IPAddress.Parse(pick == 1 ? "1.1.1.1" : "8.8.8.8"));
-                            else
-                                foreach (var card in NetworkInterface.GetAllNetworkInterfaces())
-                                {
-                                    if (
-                                        card.OperationalStatus != OperationalStatus.Up
-                                        || (
-                                            card.NetworkInterfaceType != NetworkInterfaceType.Ethernet
-                                            && card.NetworkInterfaceType != NetworkInterfaceType.Wireless80211
-                                        )
-                                    )
-                                        continue;
-                                    foreach (var gateway in card.GetIPProperties().GatewayAddresses)
-                                        if (
-                                            gateway.Address.AddressFamily
-                                                == System.Net.Sockets.AddressFamily.InterNetwork
-                                            && !addresses.Contains(gateway.Address)
-                                        )
-                                            addresses.Add(gateway.Address);
-                                }
-                            using (var ping = new Ping())
-                            {
-                                int ms = -1;
-                                foreach (var addr in addresses)
-                                    try
-                                    {
-                                        var reply = ping.Send(addr, 750);
-                                        if (reply.Status == IPStatus.Success)
-                                        {
-                                            ms = (int)reply.RoundtripTime;
-                                            break;
-                                        }
-                                    }
-                                    catch (PingException) { }
-                                if (version == revision)
-                                    latency = ms;
-                            }
+                            int ms = NetworkProbe.Measure(pick, address);
+                            if (version == revision)
+                                latency = ms;
                         }
                         catch
                         {
@@ -807,6 +538,7 @@ partial class Island
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            var frame = Snapshot;
             var g = e.Graphics;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             float zoom = meter.bubble ? Width / 48f : meter.scale / 100f;
@@ -832,15 +564,15 @@ partial class Island
                 using (var pen = new Pen(accents[0], 3))
                 {
                     pen.StartCap = pen.EndCap = LineCap.Round;
-                    g.DrawArc(pen, ring, -90, fps > 0 ? Math.Min(358, fps * 2.5f) : 18);
+                    g.DrawArc(pen, ring, -90, frame.Fps > 0 ? Math.Min(358, frame.Fps * 2.5f) : 18);
                 }
                 Txt(
                     g,
-                    fps > 0 ? fps.ToString()
-                        : Running ? "…"
+                    frame.Fps > 0 ? frame.Fps.ToString()
+                        : frame.Running ? "…"
                         : "выкл",
                     new Rectangle(4, 7, 40, 21),
-                    fps == 0 || fps > 999 ? 12 : 15,
+                    frame.Fps == 0 || frame.Fps > 999 ? 12 : 15,
                     Color.White,
                     true,
                     1
@@ -851,11 +583,11 @@ partial class Island
             Txt(g, "FPS", new Rectangle(9, 6, 40, 22), 11, accents[0], true);
             Txt(
                 g,
-                fps > 0 ? fps.ToString()
-                    : Running ? "…"
+                frame.Fps > 0 ? frame.Fps.ToString()
+                    : frame.Running ? "…"
                     : "выкл",
                 new Rectangle(42, 5, 55, 22),
-                fps == 0 ? 12 : 15,
+                frame.Fps == 0 ? 12 : 15,
                 Color.White,
                 true,
                 2
@@ -868,8 +600,16 @@ partial class Island
                 accents[1],
                 true
             );
-            int ms = latency;
-            Txt(g, PingText(ms), new Rectangle(41, 28, 58, 22), 13, PingColor(ms), true, 2);
+            int ms = frame.Latency;
+            Txt(
+                g,
+                ms < 0 ? (target == 3 && !frame.Running ? "выкл" : "нет") : PingText(ms),
+                new Rectangle(41, 28, 58, 22),
+                13,
+                PingColor(ms),
+                true,
+                2
+            );
         }
 
         protected override void Dispose(bool disposing)

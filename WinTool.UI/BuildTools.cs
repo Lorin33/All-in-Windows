@@ -82,12 +82,50 @@ partial class Island
             KeyPreview = true;
             KeyDown += (s, e) =>
             {
-                if (site != 0 || !e.Control || inputs.Any(f => f.Focused))
+                if (site != 0 || profiles.DroppedDown || baseline.DroppedDown)
                     return;
-                if (e.KeyCode == Keys.Z)
+                if (e.KeyCode == Keys.Escape && propertySearch.Visible)
+                    SearchProperties(false);
+                else if (e.KeyCode == Keys.Escape && itemMode)
+                {
+                    Effects();
+                    RefreshFields();
+                }
+                else if (e.Control && e.KeyCode == Keys.F)
+                    SearchProperties(true);
+                else if (inputs.Any(f => f.Focused) || propertySearch.Focused)
+                    return;
+                else if (e.Control && e.KeyCode == Keys.Z)
                     Step(-1);
-                else if (e.KeyCode == Keys.Y)
+                else if (e.Control && e.KeyCode == Keys.Y)
                     Step(1);
+                else if (e.Control && e.KeyCode == Keys.D)
+                    DuplicateArtifact();
+                else if (e.KeyCode == Keys.F2)
+                    Rename();
+                else if (e.KeyCode == Keys.Delete && selected >= 2)
+                {
+                    Assign(selected, null);
+                    RefreshFields();
+                    Invalidate();
+                }
+                else if (e.Alt && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D7)
+                {
+                    int i = 2 + (int)e.KeyCode - (int)Keys.D1;
+                    if (i < 2 + Capacity(Active))
+                    {
+                        if (Find(Active.Gear[i]) == null)
+                            Pick(i);
+                        else
+                            selected = i;
+                        RefreshFields();
+                        Invalidate();
+                    }
+                }
+                else if (!profiles.Focused && !baseline.Focused && e.KeyCode == Keys.PageDown)
+                    ScrollTo(page + 12 + ExtraHeight / 26);
+                else if (!profiles.Focused && !baseline.Focused && e.KeyCode == Keys.PageUp)
+                    ScrollTo(page - 12 - ExtraHeight / 26);
                 else
                     return;
                 e.SuppressKeyPress = true;
@@ -464,22 +502,22 @@ partial class Island
 
         void Library(Graphics g)
         {
-            Fill(g, new Rectangle(550, 588, 468, 94), 14, panel);
+            Fill(g, new Rectangle(550, 588 + ExtraHeight, 468, 94), 14, panel);
             Txt(
                 g,
                 string.IsNullOrEmpty(notice) ? "Мои сборки   ·   " + (current + 1) + " / 20" : notice,
-                new Rectangle(566, 595, 258, 32),
+                new Rectangle(566, 595 + ExtraHeight, 258, 32),
                 14,
                 ink,
                 true
             );
-            Txt(g, "Сохранено на ПК", new Rectangle(809, 595, 191, 32), 13, muted, false, 2);
-            Button(g, 564, 635, 123, "Название", Rename);
-            Button(g, 695, 635, 78, "Копия", CloneBuild);
+            Txt(g, "Сохранено на ПК", new Rectangle(809, 595 + ExtraHeight, 191, 32), 13, muted, false, 2);
+            Button(g, 564, 635 + ExtraHeight, 123, "Название", Rename);
+            Button(g, 695, 635 + ExtraHeight, 78, "Копия", CloneBuild);
             Button(
                 g,
                 781,
-                635,
+                635 + ExtraHeight,
                 114,
                 "Код сборки",
                 delegate
@@ -490,7 +528,7 @@ partial class Island
             Button(
                 g,
                 903,
-                635,
+                635 + ExtraHeight,
                 99,
                 "Импорт",
                 delegate
@@ -498,8 +536,9 @@ partial class Island
                     ClipboardBuild(true);
                 }
             );
-            hints[new Rectangle(781, 635, 114, 32)] = "Скопировать код сборки AIW в буфер обмена";
-            hints[new Rectangle(903, 635, 99, 32)] = "Импортировать код AIW из буфера обмена";
+            hints[new Rectangle(781, 635 + ExtraHeight, 114, 32)] =
+                "Скопировать код сборки AIW в буфер обмена";
+            hints[new Rectangle(903, 635 + ExtraHeight, 99, 32)] = "Импортировать код AIW из буфера обмена";
         }
 
         void BoostRow(Graphics g)
@@ -755,7 +794,7 @@ partial class Island
             var t = Totals(Active);
             bool compare = current != compareTo;
             var other = compare ? Totals(builds[compareTo]) : new Dictionary<string, double>();
-            Fill(g, new Rectangle(550, 76, 468, 502), 16, panel);
+            Fill(g, new Rectangle(550, 76, 468, 502 + ExtraHeight), 16, panel);
             Txt(g, "Итог сборки", new Rectangle(566, 87, 160, 32), 18, ink, true);
             Txt(g, "Сравнить", new Rectangle(708, 87, 85, 32), 13, muted, false, 2);
             var names = new[] { "Приведённое HP", "Лечение / с", "Прив. лечение / с" };
@@ -770,7 +809,15 @@ partial class Island
                     diff = v - old[i];
                 Txt(g, Num(v) + (i == 1 ? "%" : ""), new Rectangle(x, 151, 141, 28), 19, ink, true, 1);
                 if (compare)
-                    Txt(g, Signed(diff), new Rectangle(x, 179, 141, 19), 12, diff < 0 ? red : mint, true, 1);
+                    Txt(
+                        g,
+                        Signed(diff) + (i == 1 ? "%" : ""),
+                        new Rectangle(x, 179, 141, 19),
+                        12,
+                        diff < 0 ? red : mint,
+                        true,
+                        1
+                    );
             }
             var groups = new[]
             {
@@ -785,6 +832,10 @@ partial class Island
             var keys = hazards
                 .Concat(t.Keys)
                 .Concat(other.Keys)
+                .Where(n =>
+                    !searching
+                    || n.IndexOf(propertySearch.Text.Trim(), StringComparison.CurrentCultureIgnoreCase) >= 0
+                )
                 .Distinct()
                 .Where(x => !positiveOnly || Math.Abs(Get(t, x)) > .00001 || Math.Abs(Get(other, x)) > .00001)
                 .ToList();
@@ -799,7 +850,8 @@ partial class Island
                 if (!closed.Contains(group))
                     rows.AddRange(sub);
             }
-            const int capacity = 12;
+            int capacity = 12 + ExtraHeight / 26;
+            track.Height = 309 + ExtraHeight;
             scrollMax = Math.Max(0, rows.Count - capacity);
             page = Math.Min(scrollMax, page);
             var all = new Rectangle(563, 208, 132, 28);
@@ -872,7 +924,7 @@ partial class Island
                     if (compare)
                         Txt(
                             g,
-                            Signed(delta),
+                            Signed(delta) + (percent.Contains(n) ? "%" : ""),
                             new Rectangle(896, y, 87, 26),
                             13,
                             delta == 0 ? muted
@@ -890,7 +942,15 @@ partial class Island
                 y += 26;
             }
             if (rows.Count == 0)
-                Txt(g, "Выберите снаряжение или усиление", new Rectangle(565, 263, 415, 36), 15, muted);
+                Txt(
+                    g,
+                    searching
+                        ? "Совпадений нет. Измените запрос или нажмите Esc."
+                        : "Выберите снаряжение или усиление",
+                    new Rectangle(565, 263, 415, 36),
+                    15,
+                    muted
+                );
             if (scrollMax > 0)
             {
                 int h = track.Height * capacity / rows.Count;
@@ -908,13 +968,21 @@ partial class Island
                     grab >= 0 || track.Contains(hover) ? ink : accent
                 );
             }
-            Txt(
-                g,
-                "Нажмите на показатель, чтобы увидеть его источники",
-                new Rectangle(565, 552, 429, 23),
-                12,
-                muted
-            );
+            var searchBox = new Rectangle(564, 551 + ExtraHeight, 432, 25);
+            if (searching)
+            {
+                Fill(g, searchBox, 7, tile);
+                var clear = new Rectangle(952, searchBox.Y, 45, 25);
+                Txt(g, "×", clear, 18, accent, true, 1);
+                hits[clear] = () => SearchProperties(false);
+            }
+            else
+            {
+                Txt(g, "Нажмите на свойство для детализации", searchBox, 12, muted);
+                var start = new Rectangle(852, searchBox.Y, 144, 25);
+                Txt(g, "Поиск   Ctrl+F", start, 13, accent, true, 2);
+                hits[start] = () => SearchProperties(true);
+            }
         }
 
         readonly Control[] websites = new Control[3];
@@ -956,7 +1024,7 @@ partial class Island
                         websites[n].Dispose();
                     CalculatorRuntime.Register();
                     var view = new CalculatorView(urls[n]);
-                    view.Bounds = ScaledBounds(view.Bounds);
+                    view.Bounds = WebArea;
                     websites[n] = view;
                     Controls.Add(view);
                     view.BringToFront();

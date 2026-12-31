@@ -8,6 +8,8 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Accessibility;
 using Microsoft.Win32;
+using WinTool.Core;
+using WinTool.UI;
 
 partial class Island
 {
@@ -1760,14 +1762,22 @@ partial class Island
         const int header = 54;
         readonly int cell,
             iconSize;
+        FolderState grid;
         int perPage
         {
-            get { return cols * 3; }
+            get { return grid.PerPage; }
         }
         int pageCount
         {
-            get { return Math.Max(1, (files.Count + perPage - 1) / perPage); }
+            get { return grid.Pages; }
         }
+
+        void SyncGrid()
+        {
+            grid = new FolderState(files.Count, cols, page, error != null);
+            page = grid.Page;
+        }
+
         readonly System.Windows.Forms.Timer anim = new System.Windows.Forms.Timer { Interval = 15 };
         readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
 
@@ -1836,6 +1846,21 @@ partial class Island
             {
                 if (e.KeyCode == Keys.Escape)
                     Close();
+                if (e.KeyCode == Keys.Enter)
+                {
+                    Close();
+                    Island.Launch(dir, "", false);
+                    return;
+                }
+                if (e.KeyCode == Keys.F5)
+                {
+                    hover = -1;
+                    Reload();
+                    Shape(Full);
+                    LoadIcons();
+                    Invalidate();
+                    return;
+                }
                 if (e.KeyCode == Keys.PageDown)
                     Turn(1);
                 if (e.KeyCode == Keys.PageUp)
@@ -1918,7 +1943,9 @@ partial class Island
             {
                 error = "Нет доступа к папке";
             }
-            page = Math.Min(page, pageCount - 1);
+            if (error != null)
+                files.Clear();
+            SyncGrid();
         }
 
         int Full
@@ -2045,6 +2072,7 @@ partial class Island
             if (page == next)
                 return;
             page = next;
+            SyncGrid();
             ClearIcons();
             hover = -1;
             LoadIcons();
@@ -2163,7 +2191,26 @@ partial class Island
                 );
             }
             if (files.Count == 0)
-                Txt(g, error ?? "Папка пуста", new Rectangle(0, header, Width, cell), 14, accent, false, 1);
+            {
+                Txt(
+                    g,
+                    error ?? "Папка пуста",
+                    new Rectangle(4, header + cell / 2 - 26, Width - 8, 25),
+                    15,
+                    Color.White,
+                    true,
+                    1
+                );
+                Txt(
+                    g,
+                    PanelText.Folder(grid),
+                    new Rectangle(4, header + cell / 2, Width - 8, 24),
+                    12,
+                    Color.White,
+                    false,
+                    1
+                );
+            }
             int y0 = Full - 40;
             Txt(g, "Открыть в Проводнике", new Rectangle(18, y0, Width - 140, 34), 12, accent);
             Txt(

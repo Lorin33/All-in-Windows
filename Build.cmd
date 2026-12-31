@@ -4,7 +4,7 @@ cd /d "%~dp0"
 if not exist build mkdir build || exit /b 1
 cd build || exit /b 1
 set "CSC=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-set "FILES=..\Tool.cs ..\Monitor.cs ..\Home.cs ..\Integrations.cs ..\Connections.cs ..\Player.cs ..\GameInfo.cs ..\MediaBridge.cs ..\SessionVolume.cs ..\Updates.cs ..\Removal.cs ..\GameTool.cs ..\GameCards.cs ..\Stalcraft.cs ..\BuildTools.cs ..\CalculatorRuntime.cs ..\RaidMap.cs ..\RaidIntel.cs ..\RaidAtlas.cs ..\RaidLevels.cs ..\RaidFeatures.cs ..\Launcher.cs ..\RaidRegions.cs ..\RaidData.cs ..\RaidTerrain.cs ..\Quality.cs ..\Utilities.cs ..\ShellLayout.cs"
+set "FILES=..\Tool.cs ..\Integrations.cs ..\Connections.cs ..\WinTool.Core\*.cs ..\WinTool.UI\*.cs ..\Updates.cs ..\Removal.cs ..\CalculatorRuntime.cs ..\Launcher.cs ..\Quality.cs ..\Utilities.cs ..\ShellLayout.cs"
 set "COMPILER_FLAGS=/nologo /resource:..\assets\stalcraft.json,StalcraftData"
 set "COMPILER_FLAGS=%COMPILER_FLAGS% /codepage:65001"
 set "COMPILER_FLAGS=%COMPILER_FLAGS% /win32manifest:..\WinTool.manifest"
@@ -18,6 +18,7 @@ set "RESOURCES=/resource:..\banner.bin,WinTool.Banner /resource:..\PresentMon\Pr
 set "RESOURCES=%RESOURCES% /resource:..\assets\games\Tarkov.png,WinTool.Tarkov /resource:..\assets\games\Stalcraft.png,WinTool.Stalcraft"
 set "COMPILER_FLAGS=%COMPILER_FLAGS% /r:..\assets\WebView2\Microsoft.Web.WebView2.Core.dll /r:..\assets\WebView2\Microsoft.Web.WebView2.WinForms.dll"
 for %%W in (Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll win-x86-WebView2Loader.dll win-x64-WebView2Loader.dll win-arm64-WebView2Loader.dll LICENSE.txt NOTICE.txt) do call set "RESOURCES=%%RESOURCES%% /resource:..\assets\WebView2\%%W,AIW.Web.%%W"
+if /I "%~1"=="core" goto unit
 if /I "%~1"=="test" goto smoke
 "%CSC%" /nologo /codepage:65001 /out:Mallet.exe ..\Mallet.cs || exit /b 1
 Mallet.exe WinTool.ico || exit /b 1
@@ -29,7 +30,13 @@ call :sign WinTool.msi || exit /b 1
 cscript.exe //nologo ..\ToolPackage.vbs publish || exit /b 1
 exit /b 0
 
+:unit
+"%CSC%" /nologo /codepage:65001 /r:System.Web.Extensions.dll /lib:%SystemRoot%\System32\WinMetadata /r:System.Runtime.dll,System.Runtime.InteropServices.WindowsRuntime.dll,Windows.Media.winmd,Windows.Foundation.winmd,Windows.Storage.winmd,Windows.System.winmd,Windows.ApplicationModel.winmd /out:WinTool.Tests.exe ..\WinTool.Core\*.cs ..\WinTool.Tests\*.cs || exit /b 1
+WinTool.Tests.exe
+exit /b %errorlevel%
+
 :smoke
+call :unit || exit /b 1
 "%CSC%" %COMPILER_FLAGS% /define:WINTOOL_TEST /main:Smoke %RESOURCES% /out:Smoke.exe %FILES% ..\tests\Smoke.cs || exit /b 1
 Smoke.exe
 exit /b %errorlevel%

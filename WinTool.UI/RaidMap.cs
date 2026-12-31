@@ -785,6 +785,18 @@ partial class Island
             }
         }
 
+        public void ShowSighting(int id)
+        {
+            SwitchMap(id);
+            debugMap = choosing = exitsOnly = false;
+            showBosses = true;
+            zoom = 1;
+            offsetX = offsetY = 0;
+            SetMode(Mode.Explore);
+            SetLayer(0);
+            Invalidate();
+        }
+
         public void Reveal()
         {
             if (passThrough)

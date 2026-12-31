@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using WinTool.Core;
 
 partial class Island
 {
@@ -113,7 +114,7 @@ partial class Island
             }
         }
 
-        readonly MediaBridge bridge = new MediaBridge();
+        readonly MediaBridge bridge = new MediaBridge(new WinTool.UI.MediaArtwork().AppIcon);
         public int source;
         public bool Remote
         {
@@ -545,6 +546,19 @@ partial class Island
             Invalidate();
         }
 
+        public PlaybackState Snapshot
+        {
+            get
+            {
+                var live = bridge.Current;
+                return new PlaybackState(
+                    Remote,
+                    Remote ? live.id != "" : tracks.Length > 0,
+                    Remote ? live.playing : playing,
+                    Level
+                );
+            }
+        }
         public string Title
         {
             get
@@ -895,17 +909,18 @@ partial class Island
             else
                 Outline(g, this, U(44), Color.FromArgb(86, a));
             var live = bridge.Current;
+            var playback = Snapshot;
             PaintCover(g, Btn(3, t), Remote ? live.artwork : null, a);
             string title =
                 !Remote ? Title
                 : live.title != "" ? live.title
-                : live.id == "" ? "Ожидание музыки"
+                : live.id == "" ? "Запустите музыку"
                 : live.source;
             int width = 122 + (int)(85 * Math.Max(0, 3 * t - 2));
             Txt(g, title, new Rectangle(64, 9, width, 25), 15, Color.White, true);
             string sub =
                 tracks.Length == 0
-                    ? "Открыть файлы"
+                    ? "Нажмите на обложку"
                     : (cursor + 1)
                         + " / "
                         + tracks.Length
@@ -914,7 +929,7 @@ partial class Island
             if (Remote)
                 sub =
                     live.message != "" ? live.message
-                    : live.id == "" ? sources[source]
+                    : live.id == "" ? "Источник · " + sources[source]
                     : live.artist == "" ? live.source
                     : live.artist + "  ·  " + live.source;
             Txt(g, sub, new Rectangle(64, 32, width, 19), 12, C(0xb7c5d6));
@@ -988,7 +1003,7 @@ partial class Island
                         "Segoe MDL2 Assets"
                     );
                 }
-                int level = Level;
+                int level = playback.Level;
                 Txt(
                     g,
                     level == 0 ? "\uE74F" : "\uE767",
@@ -1026,7 +1041,7 @@ partial class Island
                     );
                 Txt(
                     g,
-                    i == 1 ? ((Remote ? live.playing : playing) ? "\uE769" : "\uE768")
+                    i == 1 ? (playback.Playing ? "\uE769" : "\uE768")
                         : i == 0 ? "\uE892"
                         : "\uE893",
                     r,

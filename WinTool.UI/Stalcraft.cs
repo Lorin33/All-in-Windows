@@ -319,14 +319,42 @@ partial class Island
         readonly Dictionary<Rectangle, Action> hits = new Dictionary<Rectangle, Action>();
         Point hover = new Point(-1, -1);
 
+        // One transform for drawing, child controls and pointer input.
+        float LayoutScale
+        {
+            get { return Math.Max(.01f, Math.Min(ClientSize.Width / 1036f, ClientSize.Height / 702f)); }
+        }
+        int LayoutLeft
+        {
+            get { return (int)Math.Round((ClientSize.Width - 1036 * LayoutScale) / 2); }
+        }
+        int ExtraHeight
+        {
+            get { return Math.Max(0, (int)Math.Round(ClientSize.Height / LayoutScale) - 702); }
+        }
+
         Rectangle ScaledBounds(Rectangle r)
         {
+            float zoom = LayoutScale;
             return new Rectangle(
-                r.X * ClientSize.Width / 1036,
-                r.Y * ClientSize.Height / 702,
-                r.Width * ClientSize.Width / 1036,
-                r.Height * ClientSize.Height / 702
+                LayoutLeft + (int)Math.Round(r.X * zoom),
+                (int)Math.Round(r.Y * zoom),
+                (int)Math.Round(r.Width * zoom),
+                (int)Math.Round(r.Height * zoom)
             );
+        }
+
+        Rectangle WebArea
+        {
+            get
+            {
+                return new Rectangle(
+                    12,
+                    (int)(65 * LayoutScale),
+                    ClientSize.Width - 24,
+                    ClientSize.Height - (int)(103 * LayoutScale)
+                );
+            }
         }
 
         MouseEventArgs LogicalMouse(MouseEventArgs e)
@@ -334,10 +362,74 @@ partial class Island
             return new MouseEventArgs(
                 e.Button,
                 e.Clicks,
-                e.X * 1036 / Math.Max(1, ClientSize.Width),
-                e.Y * 702 / Math.Max(1, ClientSize.Height),
+                (int)Math.Floor((e.X - LayoutLeft) / LayoutScale),
+                (int)Math.Floor(e.Y / LayoutScale),
                 e.Delta
             );
+        }
+
+        readonly TextBox propertySearch = new TextBox
+        {
+            Visible = false,
+            AccessibleName = "Поиск по свойствам",
+            MaxLength = 60,
+            BorderStyle = BorderStyle.None,
+            ForeColor = Color.White,
+            BackColor = tile,
+            Font = new Font("Segoe UI", 10),
+        };
+        bool searching,
+            previousPositive;
+        string[] previousGroups;
+
+        void SearchProperties(bool enable)
+        {
+            if (enable && !searching)
+            {
+                previousPositive = positiveOnly;
+                previousGroups = closed.ToArray();
+            }
+            if (!enable && searching)
+            {
+                positiveOnly = previousPositive;
+                closed.Clear();
+                closed.UnionWith(previousGroups);
+            }
+            searching = enable;
+            if (enable)
+            {
+                itemMode = false;
+                closed.Clear();
+                positiveOnly = false;
+            }
+            else
+                propertySearch.Clear();
+            page = 0;
+            RefreshFields();
+            if (enable)
+            {
+                propertySearch.Focus();
+                propertySearch.SelectAll();
+            }
+            Invalidate();
+        }
+
+        void DuplicateArtifact()
+        {
+            if (selected < 2 || selected >= 2 + Capacity(Active) || Find(Active.Gear[selected]) == null)
+                return;
+            for (int i = 2; i < 2 + Capacity(Active); i++)
+            {
+                if (Find(Active.Gear[i]) == null)
+                {
+                    CopyArtifact(selected, i);
+                    notice = "Копия в слоте " + (i - 1);
+                    Invalidate();
+                    return;
+                }
+            }
+            notice = "Свободных слотов нет";
+            Invalidate();
         }
 
         protected override void WndProc(ref Message m)
@@ -375,6 +467,17 @@ partial class Island
         {
             MinimumSize = new Size(820, 560);
             ResizeRedraw = true;
+            inputs[0].AccessibleName = "Уровень";
+            inputs[1].AccessibleName = "Качество, %";
+            profiles.AccessibleName = "Текущая сборка";
+            baseline.AccessibleName = "Сравнить со сборкой";
+            Controls.Add(propertySearch);
+            propertySearch.TextChanged += delegate
+            {
+                page = 0;
+                Invalidate();
+            };
+            propertySearch.Bounds = ScaledBounds(new Rectangle(575, 555, 366, 18));
             var layout = new Dictionary<Control, Rectangle>();
             foreach (Control c in new Control[] { inputs[0], inputs[1], profiles, baseline })
                 layout.Add(c, c.Bounds);
@@ -386,7 +489,8 @@ partial class Island
                     pair.Key.Bounds = ScaledBounds(pair.Value);
                 foreach (var view in websites)
                     if (view != null)
-                        view.Bounds = ScaledBounds(new Rectangle(12, 65, 1012, 599));
+                        view.Bounds = WebArea;
+                propertySearch.Bounds = ScaledBounds(new Rectangle(575, 555 + ExtraHeight, 366, 18));
             };
         }
 
@@ -396,7 +500,7 @@ partial class Island
             AutoScaleMode = AutoScaleMode.None;
             ClientSize = new Size(1036, 702);
             StartPosition = FormStartPosition.CenterScreen;
-            GameFrame(this, new Rectangle(0, 0, 164, 70));
+            GameFrame(this, new Rectangle(0, 0, 164, 70), () => ScaledBounds(new Rectangle(0, 0, 164, 70)));
             FormClosing += delegate
             {
                 ActiveControl = null;
@@ -573,6 +677,7 @@ partial class Island
 
         void RefreshFields()
         {
+            propertySearch.Visible = searching && site == 0 && !itemMode;
             if (baseline != null)
                 baseline.Visible = site == 0 && !itemMode;
             for (int i = 0; i < 2; i++)
@@ -1245,6 +1350,11 @@ partial class Island
                 locked = index >= 2 + Capacity(Active);
             var slot = Active.Gear[index];
             var item = Find(slot);
+            hints[r] =
+                locked ? "Выберите контейнер большей вместимости"
+                : item == null ? "Нажмите, чтобы выбрать предмет"
+                : gear ? item.name
+                : item.name + " · Перетащите для копирования";
             if (!locked)
                 hits[r] = delegate
                 {
@@ -1366,14 +1476,16 @@ partial class Island
                 Txt(g, "С чего начать", new Rectangle(38, 420, 460, 30), 18, ink, true);
                 Txt(
                     g,
-                    "Выберите контейнер, чтобы открыть ячейки артефактов.",
+                    Capacity(Active) == 0
+                        ? "Выберите контейнер, чтобы открыть ячейки артефактов."
+                        : "Чтобы добавить артефакт, нажмите на пустую ячейку.",
                     new Rectangle(38, 454, 482, 28),
                     15,
                     muted
                 );
                 Txt(
                     g,
-                    "Нажмите на предмет, чтобы изменить его параметры.",
+                    "Выберите предмет для настройки. Ctrl+Z отменяет изменение.",
                     new Rectangle(38, 482, 482, 28),
                     15,
                     muted
@@ -1383,7 +1495,9 @@ partial class Island
                     38,
                     526,
                     195,
-                    Capacity(Active) == 0 ? "Выбрать контейнер" : "Выбрать предмет",
+                    Capacity(Active) == 0 ? "Выбрать контейнер"
+                        : i == 0 ? "Выбрать броню"
+                        : "Добавить артефакт",
                     delegate
                     {
                         Pick(Capacity(Active) == 0 ? 1 : i);
@@ -1481,7 +1595,7 @@ partial class Island
         {
             var stats = Totals(Active, selected);
             scrollMax = 0;
-            Fill(g, new Rectangle(550, 76, 468, 502), 16, panel);
+            Fill(g, new Rectangle(550, 76, 468, 502 + ExtraHeight), 16, panel);
             Txt(g, "Вклад в сборку", new Rectangle(570, 88, 254, 32), 18, ink, true);
             Button(g, 860, 88, 138, "К итогам", Effects);
             g.DrawImage(item.Picture(), 570, 130, 62, 62);
@@ -1499,7 +1613,7 @@ partial class Island
             Txt(g, "Базовые", new Rectangle(795, 201, 94, 27), 13, muted, false, 2);
             Txt(g, "В сборке", new Rectangle(890, 201, 107, 27), 13, muted, false, 2);
             int y = 235,
-                step = Math.Min(30, 330 / Math.Max(1, stats.Count));
+                step = Math.Min(30, (330 + ExtraHeight) / Math.Max(1, stats.Count));
             if (stats.Count == 0)
                 Txt(
                     g,
@@ -1539,7 +1653,8 @@ partial class Island
         {
             base.OnPaint(e);
             hits.Clear();
-            e.Graphics.ScaleTransform(ClientSize.Width / 1036f, ClientSize.Height / 702f);
+            e.Graphics.TranslateTransform(LayoutLeft, 0);
+            e.Graphics.ScaleTransform(LayoutScale, LayoutScale);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -1551,7 +1666,7 @@ partial class Island
                 Txt(
                     g,
                     "Онлайн-калькулятор   ·   Сборки на сайтах и в AIW сохраняются отдельно",
-                    new Rectangle(14, 666, 1010, 31),
+                    new Rectangle(14, 666 + ExtraHeight, 1010, 31),
                     13,
                     muted,
                     false,
@@ -1574,9 +1689,17 @@ partial class Island
             );
             for (int i = 0; i < 7; i++)
                 Card(g, i + 2, Cell(i + 2));
+            if (count == 0 && Capacity(Active) > 0)
+                Txt(g, "Нажмите «+», чтобы добавить артефакт", new Rectangle(155, 164, 245, 32), 12, muted);
             if (Find(Active.Gear[selected]) != null)
                 Button(g, 411, 313, 123, itemMode ? "К итогам" : "Свойства", Effects, itemMode);
-            Txt(g, "Автосохранение", new Rectangle(410, 345, 124, 31), 13, muted, false, 1);
+            if (selected >= 2 && Find(Active.Gear[selected]) != null)
+            {
+                Button(g, 411, 350, 123, "Копировать", DuplicateArtifact);
+                hints[new Rectangle(411, 350, 123, 32)] = "Ctrl+D · В первый пустой слот";
+            }
+            else
+                Txt(g, "Автосохранение", new Rectangle(410, 345, 124, 31), 13, muted, false, 1);
             Details(g);
             var picked = Find(Active.Gear[selected]);
             if (itemMode && picked != null)
@@ -1592,15 +1715,22 @@ partial class Island
         public void Verify()
         {
             var originalSize = ClientSize;
-            int originalX = profiles.Left;
+
             ClientSize = new Size(920, 620);
             Pump(50);
             Check(
-                profiles.Left == originalX * 920 / 1036
-                    && LogicalMouse(new MouseEventArgs(MouseButtons.Left, 1, 460, 310, 0)).Location
-                        == new Point(518, 351),
+                profiles.Left == ScaledBounds(new Rectangle(545, 19, 169, 32)).Left
+                    && Math.Abs(LogicalMouse(new MouseEventArgs(MouseButtons.Left, 1, 460, 310, 0)).X - 518)
+                        <= 1,
                 "Resize calculator controls and hit targets"
             );
+            ClientSize = new Size(1300, 620);
+            Pump(40);
+            var square = ScaledBounds(new Rectangle(5, 5, 60, 60));
+            Check(square.Width == square.Height && LayoutLeft > 0, "Wide windows preserve aspect ratio");
+            ClientSize = new Size(920, 830);
+            Pump(40);
+            Check(ExtraHeight >= 200 && LayoutLeft == 0, "Tall windows show more properties");
             ClientSize = originalSize;
             Pump(50);
             Assign(1, catalog.Values.First(x => x.name.Contains("Берлога-6")));
@@ -1608,6 +1738,13 @@ partial class Island
             Active.Gear[0].Level = 15;
             var spiral = catalog.Values.First(x => x.name == "Спираль");
             Assign(2, spiral);
+            DuplicateArtifact();
+            Check(
+                selected == 3 && Active.Gear[2].Id == Active.Gear[3].Id,
+                "Duplicate to empty artifact slot"
+            );
+            Assign(3, null);
+            selected = 2;
             Active.Gear[2].Level = 15;
             Active.Gear[2].Quality = 145;
             var t = Totals(Active);
@@ -1639,6 +1776,26 @@ partial class Island
             );
             RefreshFields();
             Pump(60);
+            var beforeSearch = scrollMax;
+            OnKeyDown(new KeyEventArgs(Keys.Control | Keys.F));
+            propertySearch.Text = "радиа";
+            Pump(70);
+            Check(
+                propertySearch.Visible && scrollMax == 0 && hints.Values.Any(h => h.Contains("Радиация")),
+                "Filter properties by text"
+            );
+            Snap(this, "sc-search");
+            OnKeyDown(new KeyEventArgs(Keys.Escape));
+            Pump(40);
+            Check(!propertySearch.Visible && scrollMax == beforeSearch, "Escape restores filters");
+            ClientSize = new Size(1190, 635);
+            Pump(50);
+            Snap(this, "sc-wide");
+            ClientSize = new Size(920, 810);
+            Pump(50);
+            Snap(this, "sc-tall");
+            ClientSize = originalSize;
+            Pump(50);
             inputs[0].Focus();
             inputs[0].Text = "12";
             ActiveControl = null;

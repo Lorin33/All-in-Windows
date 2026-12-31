@@ -435,10 +435,24 @@ partial class Island
             Fill(g, back, 12, back.Contains(pointer) ? C(0x49202e) : C(0x2b1c25));
             DrawHammer(g, 39, 549, 19, white);
             Txt(g, "В WinTool", new Rectangle(59, 527, 88, 44), 15, white, true);
-            Txt(g, "Esc", new Rectangle(148, 527, 40, 44), 12, dust);
+            if (openCard < 0)
+                Txt(g, "Esc", new Rectangle(148, 527, 40, 44), 12, dust);
             Hit(back, ToggleMode);
             Txt(g, "GameTool   /   " + RunningVersion.ToString(3), new Rectangle(21, 578, 170, 26), 13, dust);
-            Txt(g, "GameTool", new Rectangle(232, 19, 340, 50), 28, white, true);
+            var caption = gamesSelected ? "GameTool   /   Игры" : "GameTool   /   Утилиты";
+            var hint = gamesSelected
+                ? (
+                    openCard < 0 ? "Выберите игру, чтобы открыть инструменты."
+                    : openCard == 0 ? "Ctrl+G — трекер PvE    ·    Esc — свернуть карточку"
+                    : "Esc — свернуть карточку"
+                )
+                : "Здесь пока нет утилит. Откройте «Игры» для выбора инструмента.";
+            if (AccessibleName != caption)
+                AccessibleName = caption;
+            if (AccessibleDescription != hint)
+                AccessibleDescription = hint;
+            Txt(g, caption, new Rectangle(232, 11, 460, 44), 27, white, true);
+            Txt(g, hint, new Rectangle(235, 53, 546, 23), 13, dust);
             var content = g.Save();
             g.TranslateTransform(extraX / 2, extraY / 2);
             IslandButton(g, false);

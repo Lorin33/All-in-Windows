@@ -1,3 +1,4 @@
+using WinTool.Core;
 #if WINTOOL_TEST
 using System;
 using System.IO;
@@ -1428,6 +1429,9 @@ partial class Island
                     );
                     Snap(overlay, "raidmap");
                     overlay.TestControls();
+                    overlay.ShowSighting(4);
+                    Pump(60);
+                    Check(overlay.Text.Contains("Маяк"), "Goon report navigates to Lighthouse");
                     overlay.Dispose();
 
                     Pump(60);
@@ -1636,6 +1640,16 @@ partial class Island
                         form.SelectTab(i);
                         Pump(290);
                         Snap(form, "settings" + i);
+                        if (i == 1)
+                        {
+                            ClickTest(form, 704, 223);
+                            Pump(60);
+                            Check(form.AccessibleName.Contains("FPS"), "FPS page title");
+                            Snap(form, "settings-fps");
+                            ClickTest(form, 345, 469);
+                            Pump(50);
+                            Check(form.AccessibleName == "Мониторинг", "Return from FPS page");
+                        }
                     }
                     ClickTest(form, 610, 483);
                     Check(p.volume == 50, "Volume in settings");

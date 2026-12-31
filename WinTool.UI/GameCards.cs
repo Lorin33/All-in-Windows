@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 partial class Island
 {
-    static void GameFrame(Form form, Rectangle handle)
+    static void GameFrame(Form form, Rectangle handle, Func<Rectangle> layout = null)
     {
         form.FormBorderStyle = FormBorderStyle.None;
         Action round = delegate
@@ -18,7 +18,8 @@ partial class Island
                 form.Region = null;
                 return;
             }
-            using(var path=Round(new Rectangle(0,0,form.Width,form.Height),34)) form.Region = new Region(path);
+            using (var path = Round(new Rectangle(0, 0, form.Width, form.Height), 34))
+                form.Region = new Region(path);
         };
         round();
         form.SizeChanged += delegate
@@ -36,7 +37,7 @@ partial class Island
         Point start = Point.Empty;
         form.MouseDown += (s, e) =>
         {
-            if (e.Button == MouseButtons.Left && handle.Contains(e.Location))
+            if (e.Button == MouseButtons.Left && (layout == null ? handle : layout()).Contains(e.Location))
             {
                 held = true;
                 start = e.Location;
@@ -65,7 +66,7 @@ partial class Island
         {
             new GameCard("Escape from Tarkov", "Tarkov", "Рейды", 0x222722, 0x92815a, 0xf0cd91),
             new GameCard("STALCRAFT", "Stalcraft", "Вылазки", 0x2d1f20, 0xb64c29, 0xff9a62),
-            };
+        };
         int openCard = -1;
         readonly Timer demoPulse = new Timer { Interval = 500 };
 
@@ -113,9 +114,8 @@ partial class Island
                     using (var brush = new LinearGradientBrush(bounds, Base, Sky, 8f))
                         g.FillRectangle(brush, bounds);
                     using (var light = new SolidBrush(Color.FromArgb(135, Accent)))
-                        g.FillEllipse(
-                            light,
-                            401,15,48,48);Industrial(g, resource == "Stalcraft");
+                        g.FillEllipse(light, 401, 15, 48, 48);
+                    Industrial(g, resource == "Stalcraft");
                     using (
                         var fade = new LinearGradientBrush(
                             new Rectangle(0, 0, 566, 108),
@@ -250,8 +250,9 @@ partial class Island
                     }
                 }
             }
+        }
 
-            } void GameList(Graphics g)
+        void GameList(Graphics g)
         {
             int y = 214;
             int height = openCard < 0 ? 108 : 88;
@@ -314,8 +315,22 @@ partial class Island
                 {
                     int programs = y + height;
                     if (index == 0)
-                        DemoButton(g, 644, programs + 36, 136, "Мини-карта", card.Accent, app.OpenRaidMap);
-                    else DemoButton(g,644,programs+36,136,"Калькулятор",card.Accent,app.OpenStal);} y += height;
+                    {
+                        DemoButton(
+                            g,
+                            644,
+                            programs + 11,
+                            136,
+                            "Гун-трекер PvE",
+                            card.Accent,
+                            app.OpenGoonTracker
+                        );
+                        DemoButton(g, 644, programs + 47, 136, "Мини-карта", card.Accent, app.OpenRaidMap);
+                    }
+                    else
+                        DemoButton(g, 644, programs + 36, 136, "Калькулятор", card.Accent, app.OpenStal);
+                }
+                y += height;
                 if (expanded)
                 {
                     DrawPrograms(g, card, y);

@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using WinTool.Core;
 
 partial class Island
 {
@@ -36,171 +37,6 @@ partial class Island
     static void SetMeterAlpha(IntPtr h, int percent)
     {
         SetLayeredWindowAttributes(h, 0, (byte)((percent * 255 + 50) / 100), 2);
-    }
-
-    sealed class Meter : IDisposable
-    {
-        [DllImport("kernel32.dll")]
-        static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct Mem
-        {
-            public uint length,
-                load;
-            public ulong total,
-                avail,
-                a,
-                b,
-                c,
-                d,
-                e;
-        }
-
-        [DllImport("kernel32.dll")]
-        static extern bool GlobalMemoryStatusEx(ref Mem m);
-
-        [DllImport("pdh.dll")]
-        static extern uint PdhOpenQueryW(IntPtr source, IntPtr data, out IntPtr query);
-
-        [DllImport("pdh.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-        static extern uint PdhAddEnglishCounterW(IntPtr query, string path, IntPtr data, out IntPtr counter);
-
-        [DllImport("pdh.dll")]
-        static extern uint PdhCollectQueryData(IntPtr query);
-
-        [DllImport("pdh.dll")]
-        static extern uint PdhGetFormattedCounterArrayW(
-            IntPtr counter,
-            uint flags,
-            ref uint bytes,
-            out uint count,
-            IntPtr buffer
-        );
-
-        [DllImport("pdh.dll")]
-        static extern uint PdhCloseQuery(IntPtr query);
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct Value
-        {
-            public uint status;
-            public double value;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct Item
-        {
-            public IntPtr name;
-            public Value data;
-        }
-
-        IntPtr query,
-            gpu,
-            disk;
-        long lastTotal,
-            lastIdle;
-
-        public Meter()
-        {
-            if (PdhOpenQueryW(IntPtr.Zero, IntPtr.Zero, out query) == 0)
-            {
-                PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out gpu);
-                PdhAddEnglishCounterW(query, @"\PhysicalDisk(*)\% Idle Time", IntPtr.Zero, out disk);
-            }
-        }
-
-        public void Dispose()
-        {
-            if (query != IntPtr.Zero)
-                PdhCloseQuery(query);
-            query = IntPtr.Zero;
-        }
-
-        static double Clamp(double x)
-        {
-            return Math.Max(0, Math.Min(100, x));
-        }
-
-        double Use(IntPtr counter, bool graphics)
-        {
-            if (counter == IntPtr.Zero)
-                return -1;
-            uint size = 0,
-                count;
-            PdhGetFormattedCounterArrayW(counter, 0x8200, ref size, out count, IntPtr.Zero);
-            if (size == 0 || size > 16777216)
-                return -1;
-            var ptr = Marshal.AllocHGlobal((int)size);
-            try
-            {
-                if (PdhGetFormattedCounterArrayW(counter, 0x8200, ref size, out count, ptr) != 0)
-                    return -1;
-                int step = Marshal.SizeOf(typeof(Item));
-                var engines = new Dictionary<string, double>();
-                double max = -1;
-                for (int n = 0; n < count && (n + 1) * step <= size; n++)
-                {
-                    Item item = (Item)Marshal.PtrToStructure(IntPtr.Add(ptr, n * step), typeof(Item));
-                    if (item.data.status > 1 || double.IsNaN(item.data.value))
-                        continue;
-                    if (graphics && item.data.value == 0)
-                    {
-                        max = Math.Max(max, 0);
-                        continue;
-                    }
-                    string name = Marshal.PtrToStringUni(item.name);
-                    if (String.IsNullOrEmpty(name))
-                        continue;
-                    if (graphics)
-                    {
-                        int idx = name.IndexOf("luid_", StringComparison.OrdinalIgnoreCase);
-                        if (idx < 0)
-                            continue;
-                        int suffix = name.IndexOf('#', idx);
-                        string key = suffix < 0 ? name.Substring(idx) : name.Substring(idx, suffix - idx);
-                        double prev;
-                        engines.TryGetValue(key, out prev);
-                        double now = prev + item.data.value;
-                        engines[key] = now;
-                        max = Math.Max(max, Clamp(now));
-                    }
-                    else if (name.StartsWith("0 ", StringComparison.Ordinal) || name == "0")
-                        max = Clamp(100 - item.data.value);
-                }
-                return max;
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(ptr);
-            }
-        }
-
-        public double[] ReadAll()
-        {
-            var v = new double[] { -1, -1, -1, -1 };
-            long idle,
-                kernel,
-                user;
-            if (GetSystemTimes(out idle, out kernel, out user))
-            {
-                long total = kernel + user;
-                if (lastTotal > 0 && total > lastTotal)
-                    v[0] = Clamp(100.0 * (1 - (idle - lastIdle) / (double)(total - lastTotal)));
-                lastIdle = idle;
-                lastTotal = total;
-            }
-            Mem m = new Mem();
-            m.length = (uint)Marshal.SizeOf(typeof(Mem));
-            if (GlobalMemoryStatusEx(ref m) && m.total != 0)
-                v[2] = Clamp(100.0 * (m.total - m.avail) / m.total);
-            if (query != IntPtr.Zero && PdhCollectQueryData(query) == 0)
-            {
-                v[1] = Use(gpu, true);
-                v[3] = Use(disk, false);
-            }
-            return v;
-        }
     }
 
     PerfIsland monitor;
@@ -292,8 +128,8 @@ partial class Island
         readonly Thread worker;
         volatile bool stopping;
         volatile int period;
-        volatile double[] latest;
-        double[] displayed;
+        volatile MonitorState latest;
+        MonitorState displayed;
         readonly MeterHistory history = new MeterHistory();
         public int mask,
             theme,
@@ -311,7 +147,7 @@ partial class Island
             downPoint;
         public bool bubble;
         bool moved;
-        public double[] Data
+        public MonitorState Data
         {
             get { return displayed; }
         }
@@ -580,7 +416,7 @@ partial class Island
                         if (meter != null)
                             meter.Dispose();
                         meter = null;
-                        latest = new double[] { -1, -1, -1, -1 };
+                        latest = new MonitorState(-1, -1, -1, -1);
                         ms = 2500;
                     }
                     wake.WaitOne(ms);
@@ -680,7 +516,7 @@ partial class Island
             if (data == null || data == displayed)
                 return;
             displayed = data;
-            history.Add(data);
+            history.Add(data.Readings());
             Invalidate();
         }
 
@@ -953,7 +789,19 @@ partial class Island
                         g.DrawString(labels[i], name, ink, x + U(20), y + U(2));
                     }
                     double value = displayed == null ? -1 : displayed[i];
-                    string s = value < 0 ? "—" : Math.Round(value) + "%";
+                    if (value < 0)
+                    {
+                        Txt(
+                            g,
+                            displayed == null ? "Замер…" : "Нет данных",
+                            new Rectangle(x + U(9), y + U(16), cellWidth - U(12), U(24)),
+                            U(12),
+                            Color.White,
+                            true
+                        );
+                        continue;
+                    }
+                    string s = Math.Round(value) + "%";
                     g.DrawString(s, number, Brushes.White, x + U(9), y + U(16));
                     if (!graphs)
                         continue;

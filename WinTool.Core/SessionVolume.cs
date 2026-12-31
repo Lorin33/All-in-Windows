@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 // Core Audio, called only on MediaBridge's worker. No endpoint volume fallback.
-partial class Island
+namespace WinTool.Core
 {
     static class SessionVolume
     {

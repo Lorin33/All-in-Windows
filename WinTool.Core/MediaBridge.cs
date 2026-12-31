@@ -9,7 +9,7 @@ using Manager = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionM
 using Session = Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
 using State = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 
-partial class Island
+namespace WinTool.Core
 {
     sealed class MediaBridge : IDisposable
     {
@@ -38,10 +38,12 @@ partial class Island
             {
                 get
                 {
-                    var seconds =
-                        position
-                        + (playing ? (Stopwatch.GetTimestamp() - stamp) / (double)Stopwatch.Frequency : 0);
-                    return length > 0 ? Math.Min(length, seconds) : Math.Max(0, seconds);
+                    return MediaPolicy.Position(
+                        position,
+                        length,
+                        playing,
+                        (Stopwatch.GetTimestamp() - stamp) / (double)Stopwatch.Frequency
+                    );
                 }
             }
         }
@@ -66,8 +68,9 @@ partial class Island
             get { return current; }
         }
 
-        public MediaBridge()
+        public MediaBridge(Func<int, byte[]> iconProvider)
         {
+            appIcon = iconProvider;
             new Thread(Work) { Name = "WinTool Media", IsBackground = true }.Start();
         }
 
@@ -200,21 +203,16 @@ partial class Island
                 {
                     bool browser;
                     var src = Source(s.SourceAppUserModelId, out browser);
-                    if (
-                        (filter == 2 && !browser)
-                        || (filter == 3 && src != "Spotify")
-                        || (filter == 4 && src != "Яндекс Музыка")
-                    )
+                    if (!MediaPolicy.Matches(filter, src, browser))
                         continue;
                     var status = s.GetPlaybackInfo().PlaybackStatus;
                     if (status == State.Closed)
                         continue;
-                    int score =
-                        (
-                            status == State.Playing ? 8
-                            : status == State.Paused ? 4
-                            : 0
-                        ) + (s == preferred ? 2 : 0);
+                    int score = MediaPolicy.Rank(
+                        status == State.Playing,
+                        status == State.Paused,
+                        s == preferred
+                    );
                     if (score > rank)
                     {
                         rank = score;
@@ -227,9 +225,8 @@ partial class Island
         }
 
         string artKey;
-        byte[] art,
-            appIcon;
-        int iconPid;
+        byte[] art;
+        readonly Func<int, byte[]> appIcon;
         DateTime retryArt;
 
         byte[] Artwork(Track t, IRandomAccessStreamReference thumbnail)
@@ -265,28 +262,6 @@ partial class Island
             }
             catch (Exception) { }
             return art;
-        }
-
-        byte[] AppIcon(int pid)
-        {
-            if (pid == iconPid)
-                return appIcon;
-            iconPid = pid;
-            appIcon = null;
-            if (pid > 0)
-                try
-                {
-                    using (var p = Process.GetProcessById(pid))
-                    using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(p.MainModule.FileName))
-                    using (var bmp = icon.ToBitmap())
-                    using (var buffer = new System.IO.MemoryStream())
-                    {
-                        bmp.Save(buffer, System.Drawing.Imaging.ImageFormat.Png);
-                        appIcon = buffer.ToArray();
-                    }
-                }
-                catch (Exception) { }
-            return appIcon;
         }
 
         Track Read(Session s)
@@ -410,7 +385,7 @@ partial class Island
                         out pid
                     );
                     if (t.artwork == null)
-                        t.artwork = AppIcon(pid);
+                        t.artwork = appIcon(pid);
                     if (command != null && src == mode)
                     {
                         if (Control(selected, t, command))
