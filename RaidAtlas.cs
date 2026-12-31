@@ -273,7 +273,32 @@ partial class Island
         void Sidebar(Graphics g)
         {
             Fill(g, new Rectangle(499, 11, 122, 490), 12, C(0x202623));
-            Txt(g, "СЛОИ", new Rectangle(513, 15, 100, 30), 12, muted, true, 0, "Consolas");
+            Button(
+                g,
+                new Rectangle(505, 15, 68, 31),
+                "Дебаг",
+                "Загрузка и проверка карты",
+                delegate
+                {
+                    choosing = false;
+                    debugMap = !debugMap;
+                },
+                amber,
+                debugMap,
+                "Segoe UI",
+                13
+            );
+            Button(
+                g,
+                new Rectangle(577, 15, 38, 31),
+                "\uE740",
+                "Только карта · двойной щелчок или Esc — вернуть · ПКМ — переместить",
+                OnlyMap,
+                amber,
+                false,
+                "Segoe MDL2 Assets",
+                16
+            );
             string[] names =
             {
                 "Выходы",

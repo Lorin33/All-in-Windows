@@ -956,6 +956,7 @@ partial class Island
                         websites[n].Dispose();
                     CalculatorRuntime.Register();
                     var view = new CalculatorView(urls[n]);
+                    view.Bounds = ScaledBounds(view.Bounds);
                     websites[n] = view;
                     Controls.Add(view);
                     view.BringToFront();

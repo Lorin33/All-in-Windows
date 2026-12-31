@@ -319,6 +319,77 @@ partial class Island
         readonly Dictionary<Rectangle, Action> hits = new Dictionary<Rectangle, Action>();
         Point hover = new Point(-1, -1);
 
+        Rectangle ScaledBounds(Rectangle r)
+        {
+            return new Rectangle(
+                r.X * ClientSize.Width / 1036,
+                r.Y * ClientSize.Height / 702,
+                r.Width * ClientSize.Width / 1036,
+                r.Height * ClientSize.Height / 702
+            );
+        }
+
+        MouseEventArgs LogicalMouse(MouseEventArgs e)
+        {
+            return new MouseEventArgs(
+                e.Button,
+                e.Clicks,
+                e.X * 1036 / Math.Max(1, ClientSize.Width),
+                e.Y * 702 / Math.Max(1, ClientSize.Height),
+                e.Delta
+            );
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg != 0x84 || WindowState != FormWindowState.Normal)
+                return;
+            long value = m.LParam.ToInt64();
+            var p = PointToClient(new Point(unchecked((short)value), unchecked((short)(value >> 16))));
+            bool left = p.X < 9,
+                right = p.X >= Width - 9,
+                top = p.Y < 9,
+                bottom = p.Y >= Height - 9;
+            int hit =
+                top
+                    ? (
+                        left ? 13
+                        : right ? 14
+                        : 12
+                    )
+                : bottom
+                    ? (
+                        left ? 16
+                        : right ? 17
+                        : 15
+                    )
+                : left ? 10
+                : right ? 11
+                : 0;
+            if (hit != 0)
+                m.Result = new IntPtr(hit);
+        }
+
+        void EnableSizing()
+        {
+            MinimumSize = new Size(820, 560);
+            ResizeRedraw = true;
+            var layout = new Dictionary<Control, Rectangle>();
+            foreach (Control c in new Control[] { inputs[0], inputs[1], profiles, baseline })
+                layout.Add(c, c.Bounds);
+            SizeChanged += delegate
+            {
+                if (WindowState == FormWindowState.Minimized)
+                    return;
+                foreach (var pair in layout)
+                    pair.Key.Bounds = ScaledBounds(pair.Value);
+                foreach (var view in websites)
+                    if (view != null)
+                        view.Bounds = ScaledBounds(new Rectangle(12, 65, 1012, 599));
+            };
+        }
+
         public StalPanel()
         {
             Text = "AIW   ·   STALCRAFT   /   Калькулятор сборок";
@@ -349,6 +420,7 @@ partial class Island
             current = Math.Max(0, Math.Min(builds.Length - 1, ToolInt(key, 0)));
             Fields();
             StartTools();
+            EnableSizing();
         }
 
         protected override void Dispose(bool disposing)
@@ -552,6 +624,7 @@ partial class Island
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            e = LogicalMouse(e);
             if (site == 0 && e.Button == MouseButtons.Right)
             {
                 for (int j = 0; j < boostCount; j++)
@@ -588,6 +661,7 @@ partial class Island
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            e = LogicalMouse(e);
             hover = e.Location;
             Hints(hover);
             if (slider >= 0)
@@ -613,6 +687,7 @@ partial class Island
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            e = LogicalMouse(e);
             if (e.Button != MouseButtons.Left)
                 return;
             bool sliding = slider >= 0,
@@ -1464,6 +1539,7 @@ partial class Island
         {
             base.OnPaint(e);
             hits.Clear();
+            e.Graphics.ScaleTransform(ClientSize.Width / 1036f, ClientSize.Height / 702f);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -1515,6 +1591,18 @@ partial class Island
 #if WINTOOL_TEST
         public void Verify()
         {
+            var originalSize = ClientSize;
+            int originalX = profiles.Left;
+            ClientSize = new Size(920, 620);
+            Pump(50);
+            Check(
+                profiles.Left == originalX * 920 / 1036
+                    && LogicalMouse(new MouseEventArgs(MouseButtons.Left, 1, 460, 310, 0)).Location
+                        == new Point(518, 351),
+                "Resize calculator controls and hit targets"
+            );
+            ClientSize = originalSize;
+            Pump(50);
             Assign(1, catalog.Values.First(x => x.name.Contains("Берлога-6")));
             Assign(0, catalog.Values.First(x => x.name.Contains("Авангард")));
             Active.Gear[0].Level = 15;

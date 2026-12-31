@@ -789,10 +789,13 @@ partial class Island
         {
             if (passThrough)
                 SetPassThrough(false);
+            if (mapOnly)
+                OnlyMap();
             if (folded)
                 Fold();
             if (!Visible)
                 Show();
+            StartCache();
             BringToFront();
             Activate();
         }
@@ -814,6 +817,131 @@ partial class Island
             Invalidate();
         }
 
+        bool mapOnly,
+            debugMap;
+
+        void OnlyMap()
+        {
+            mapOnly = !mapOnly;
+            debugMap = choosing = false;
+            if (mapOnly)
+            {
+                Region = new Region(viewport);
+                hint.RemoveAll();
+                tip = "";
+            }
+            else
+                Shape();
+            Invalidate();
+        }
+
+        void DebugPanel(Graphics g)
+        {
+            buttons.RemoveAll(b => viewport.IntersectsWith(b.Bounds));
+            Fill(g, viewport, 0, panel);
+            int ready = 0,
+                cached = 0,
+                errors = 0;
+            foreach (var batch in batches)
+            {
+                cached += batch.Cached;
+                ready += batch.Added + batch.Cached;
+                errors += batch.Errors;
+            }
+            Txt(
+                g,
+                MapTitle + "   /   " + LevelAt(layer).Name,
+                new Rectangle(29, 117, 405, 28),
+                16,
+                amber,
+                true
+            );
+            Button(
+                g,
+                new Rectangle(443, 115, 31, 30),
+                "×",
+                "Закрыть",
+                delegate
+                {
+                    debugMap = false;
+                },
+                muted
+            );
+            Txt(
+                g,
+                (
+                    fetching ? "Проверка и загрузка"
+                    : failed ? "Есть ошибки"
+                    : "Проверка завершена"
+                )
+                    + "   ·   "
+                    + ready
+                    + " / "
+                    + total
+                    + " файлов",
+                new Rectangle(29, 149, 435, 23),
+                14,
+                Color.White,
+                true
+            );
+            Fill(g, new Rectangle(29, 177, 441, 4), 2, muted);
+            if (ready > 0)
+                Fill(g, new Rectangle(29, 177, Math.Max(4, 441 * ready / total), 4), 2, amber);
+            Txt(
+                g,
+                "Из кэша  " + cached + "     Скачано  " + (ready - cached) + "     Ошибок  " + errors,
+                new Rectangle(29, 186, 435, 23),
+                13,
+                muted
+            );
+            int i = 0;
+            foreach (var b in batches)
+            {
+                Txt(
+                    g,
+                    b.Name + "    " + (b.Cached + b.Added) + " / " + b.Files.Count,
+                    new Rectangle(29 + 219 * (i % 2), 214 + 22 * (i / 2), 216, 22),
+                    13,
+                    b.Errors > 0 ? amber : Color.White
+                );
+                i++;
+            }
+            Txt(
+                g,
+                "Метки  "
+                    + visibleSpots.Count
+                    + "     Этажей  "
+                    + Available.Length
+                    + "     Масштаб  "
+                    + zoom.ToString("0.0")
+                    + "×",
+                new Rectangle(29, 303, 441, 24),
+                13,
+                muted
+            );
+            Txt(
+                g,
+                loadError == ""
+                    ? (
+                        terrain != null && (layer == 0 || upper != null)
+                            ? "Выбранный слой загружен"
+                            : "Ожидание слоя"
+                    )
+                    : loadError,
+                new Rectangle(29, 330, 441, 36),
+                13,
+                amber
+            );
+            Button(
+                g,
+                new Rectangle(29, 373, 440, 36),
+                fetching ? "Загрузка…" : "Проверить и докачать",
+                "Проверить кэш всех этажей",
+                FetchLayer,
+                amber
+            );
+        }
+
         void Shape()
         {
             Size = folded ? new Size(262, 58) : new Size(632, 512);
@@ -824,10 +952,13 @@ partial class Island
 
         void Place(int x, int y)
         {
-            var bounds = Screen.FromPoint(new Point(x + Width / 2, y + 26)).WorkingArea;
+            var area = mapOnly ? viewport : ClientRectangle;
+            var bounds = Screen
+                .FromPoint(new Point(x + area.Left + area.Width / 2, y + area.Top + 26))
+                .WorkingArea;
             Location = new Point(
-                Math.Max(bounds.Left, Math.Min(bounds.Right - Width, x)),
-                Math.Max(bounds.Top, Math.Min(bounds.Bottom - Height, y))
+                Math.Max(bounds.Left - area.Left, Math.Min(bounds.Right - area.Right, x)),
+                Math.Max(bounds.Top - area.Top, Math.Min(bounds.Bottom - area.Bottom, y))
             );
         }
 
@@ -846,6 +977,7 @@ partial class Island
                     upper.Dispose();
                 hint.Dispose();
             }
+            generation++;
             base.Dispose(disposing);
         }
 
@@ -960,6 +1092,20 @@ partial class Island
             base.OnMouseDown(e);
             if (passThrough)
                 return;
+            if (mapOnly && e.Button == MouseButtons.Left && e.Clicks >= 2)
+            {
+                OnlyMap();
+                return;
+            }
+            if (mapOnly && e.Button == MouseButtons.Right)
+            {
+                moving = true;
+                grip = e.Location;
+                Capture = true;
+                return;
+            }
+            if (debugMap && viewport.Contains(e.Location) && e.Button != MouseButtons.Left)
+                return;
             if (e.Button == MouseButtons.Right)
             {
                 if (viewport.Contains(e.Location))
@@ -992,7 +1138,7 @@ partial class Island
                 grip = e.Location;
                 Capture = true;
             }
-            else if (viewport.Contains(e.Location))
+            else if (!debugMap && viewport.Contains(e.Location))
             {
                 origin = e.Location;
                 startX = offsetX;
@@ -1063,6 +1209,12 @@ partial class Island
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (moving && e.Button == MouseButtons.Right)
+            {
+                moving = false;
+                Capture = false;
+                return;
+            }
             if (e.Button != MouseButtons.Left)
                 return;
             if (panning && !moved && viewport.Contains(e.Location))
@@ -1081,13 +1233,24 @@ partial class Island
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            if (!folded && viewport.Contains(e.Location))
+            if (!debugMap && !folded && viewport.Contains(e.Location))
                 ScaleAt(e.Location, zoom * (e.Delta > 0 ? 1.25f : .8f));
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Escape && mapOnly)
+            {
+                OnlyMap();
+                return;
+            }
+            if (e.KeyCode == Keys.Escape && debugMap)
+            {
+                debugMap = false;
+                Invalidate();
+                return;
+            }
             if (e.KeyCode == Keys.Escape && choosing)
             {
                 choosing = false;
@@ -1159,8 +1322,8 @@ partial class Island
                         Hint = MapTitle + " · Выбрать карту",
                         Click = delegate
                         {
-                            if (!fetching)
-                                choosing = !choosing;
+                            debugMap = false;
+                            choosing = !choosing;
                         },
                     }
                 );
@@ -1326,7 +1489,13 @@ partial class Island
                 Marker(g, s, s == under || s == selected);
             foreach (var s in manual)
                 Marker(g, s, s == under || s == selected);
-            // North and corner controls stay in screen space during pan and zoom.
+            if (mapOnly)
+            {
+                TransitLabels(g);
+                DrawPath(g);
+                g.Restore(state);
+                return;
+            } // North and corner controls stay in screen space during pan and zoom.
             if (plan == null || plan.Rotation == 180)
             {
                 Fill(g, new Rectangle(449, 116, 29, 44), 8, panel);
@@ -1580,7 +1749,7 @@ partial class Island
             if (passThrough)
                 status = "Клики проходят сквозь карту. Включите управление в трее AIW.";
             else if (terrain == null || (layer != 0 && upper == null))
-                status = "Нужна загрузка слоя. После этого он доступен без сети.";
+                status = "Загрузка слоя и проверка файлов — в разделе «Дебаг».";
             else if (mode == Mode.Route)
                 status = RouteHint();
             else if (mode == Mode.Pin)
@@ -1924,6 +2093,26 @@ partial class Island
             ClickTest(this, 292, 30);
             Pump(45);
             Check(Opacity < .9, "Overlay opacity");
+            Check(QueueMap().Count == Available.Length, "Customs cache includes every floor");
+            var local = QueueMap()[0].Files[0];
+            if (System.IO.File.Exists(local.Path))
+            {
+                using (var stream = System.IO.File.OpenRead(local.Path))
+                    local.Validate(stream);
+                Check(true, "Validate existing Customs tile");
+            }
+            ClickTest(this, 530, 30);
+            Pump(50);
+            Check(debugMap, "Open cache diagnostics");
+            ClickTest(this, 593, 30);
+            Pump(50);
+            Check(
+                mapOnly && !debugMap && !Region.IsVisible(20, 30) && Region.IsVisible(220, 180),
+                "Map only clipping"
+            );
+            OnMouseDown(new MouseEventArgs(MouseButtons.Left, 2, 220, 180, 0));
+            Pump(50);
+            Check(!mapOnly && Region.IsVisible(20, 30), "Return from map only");
             ClickTest(this, 412, 30);
             Pump(50);
             Check(folded && Height == 58, "Fold to a tab");
@@ -1956,6 +2145,11 @@ partial class Island
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             buttons.Clear();
+            if (mapOnly)
+            {
+                DrawMap(g);
+                return;
+            }
             using (var p = new Pen(C(0x666653), 1.2f))
             using (var frame = Frame(2))
                 g.DrawPath(p, frame);
@@ -1967,6 +2161,8 @@ partial class Island
                 Filters(g);
                 DrawMap(g);
                 Footer(g);
+                if (debugMap)
+                    DebugPanel(g);
                 if (choosing)
                     Picker(g);
             }

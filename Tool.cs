@@ -12,8 +12,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyCompany("Lorin")]
 [assembly: System.Reflection.AssemblyProduct("All in Windows")]
 [assembly: System.Reflection.AssemblyCopyright("© Lorin & tapokhd")]
-[assembly: System.Reflection.AssemblyVersion("1.12.6.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.12.6.0")]
+[assembly: System.Reflection.AssemblyVersion("1.12.7.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.12.7.0")]
 
 partial class Island : Form
 {

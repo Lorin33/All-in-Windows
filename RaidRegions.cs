@@ -304,9 +304,11 @@ partial class Island
         void SwitchMap(int id)
         {
             choosing = false;
-            if (fetching || mapId == id)
+            if (mapId == id)
                 return;
             RestoreRoute();
+            generation++;
+            fetching = debugMap = false;
             pinSets[mapId] = manual;
             routes[mapId] = route;
             if (!pinSets.TryGetValue(id, out manual))
@@ -344,6 +346,7 @@ partial class Island
             terrain = ReadLayer(0);
             SetLayer(showBosses && MapKey == "interchange" ? 2 : 0);
             Text = "AIW · " + MapTitle;
+            StartCache();
         }
 
         void Picker(Graphics g)

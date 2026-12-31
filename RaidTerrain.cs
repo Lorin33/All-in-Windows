@@ -191,115 +191,271 @@ partial class Island
                 upper = null;
             }
             layer = next;
-            failed = false;
             if (next != 0)
                 upper = ReadLayer(next);
             UpdateSpots();
             Invalidate();
         }
 
+        sealed class MapFile
+        {
+            public string Path,
+                Url;
+            public int Limit;
+            public List<string> Groups = new List<string>();
+
+            public void Validate(Stream input)
+            {
+                if (input.Length > Limit)
+                    throw new InvalidDataException("Слишком большой файл");
+                if (Groups.Count == 0)
+                {
+                    using (var tile = ReadTile(input))
+                        tile.GetPixel(0, 0);
+                    return;
+                }
+                var doc = new System.Xml.XmlDocument { XmlResolver = null };
+                using (
+                    var r = System.Xml.XmlReader.Create(
+                        input,
+                        new System.Xml.XmlReaderSettings
+                        {
+                            XmlResolver = null,
+                            DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+                            MaxCharactersInDocument = Limit,
+                        }
+                    )
+                )
+                    doc.Load(r);
+                if (
+                    doc.DocumentElement.LocalName != "svg"
+                    || doc.DocumentElement.GetAttribute("viewBox").Split(' ').Length < 4
+                )
+                    throw new InvalidDataException("Ошибка SVG");
+                foreach (var id in Groups)
+                    if (doc.SelectSingleNode("//*[@id='" + id + "']") == null)
+                        throw new InvalidDataException("Нет этажа " + id);
+            }
+
+            public bool EnsureCached()
+            {
+                if (File.Exists(Path))
+                {
+                    try
+                    {
+                        using (var input = File.OpenRead(Path))
+                            Validate(input);
+                        return false;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (
+                            !(
+                                ex is IOException
+                                || ex is InvalidDataException
+                                || ex is ArgumentException
+                                || ex is OutOfMemoryException
+                                || ex is System.Xml.XmlException
+                            )
+                        )
+                            throw;
+                    }
+                }
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
+                using (var data = new MemoryStream())
+                {
+                    DownloadTo(Url, data, Limit);
+                    data.Position = 0;
+                    Validate(data);
+                    string temp = Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try
+                    {
+                        File.WriteAllBytes(temp, data.ToArray());
+                        if (File.Exists(Path))
+                            File.Replace(temp, Path, null);
+                        else
+                            File.Move(temp, Path);
+                    }
+                    finally
+                    {
+                        if (File.Exists(temp))
+                            File.Delete(temp);
+                    }
+                }
+                return true;
+            }
+        }
+
+        sealed class MapBatch
+        {
+            public string Name;
+            public List<MapFile> Files = new List<MapFile>();
+            public int Cached,
+                Added,
+                Errors;
+            public string Error;
+        }
+
+        List<MapBatch> QueueMap()
+        {
+            var list = new List<MapBatch>();
+            var shared = new Dictionary<string, MapFile>();
+            var floors = new List<Level>(Available);
+            floors.Sort((a, b) => a.Id.CompareTo(b.Id));
+            foreach (var floor in floors)
+            {
+                int target = floor.Id;
+                var batch = new MapBatch { Name = floor.Label };
+                if (SvgName(target) != null)
+                {
+                    string path = VectorFile(target);
+                    MapFile file;
+                    if (!shared.TryGetValue(path, out file))
+                    {
+                        file = new MapFile
+                        {
+                            Path = path,
+                            Url = LevelUrl(target),
+                            Limit = plan.Vector ? 18000000 : 2000000,
+                        };
+                        shared.Add(path, file);
+                        batch.Files.Add(file);
+                    }
+                    else
+                        foreach (var previous in list)
+                            if (previous.Files.Contains(file))
+                                previous.Name += " / " + floor.Label;
+                    file.Groups.Add(target == 0 ? (plan.Vector ? "ground" : "Ground_Level") : floor.Source);
+                }
+                else
+                    foreach (var id in Tiles(target))
+                    {
+                        string prefix =
+                            plan != null
+                                ? LevelUrl(target) + "/3/"
+                                : "https://assets.tarkov.dev/maps/"
+                                    + (
+                                        woods
+                                            ? "woods/main_0.16/3/"
+                                            : MapVersion + "/" + Layers[target] + "/4/"
+                                    );
+                        batch.Files.Add(
+                            new MapFile
+                            {
+                                Path = CacheFile(target, id),
+                                Url = prefix + id.X + "/" + id.Y + ".png",
+                                Limit = MaxTileSize,
+                            }
+                        );
+                    }
+                if (batch.Files.Count > 0)
+                    list.Add(batch);
+            }
+            return list;
+        }
+
+        volatile int generation;
+        List<MapBatch> batches = new List<MapBatch>();
+        string loadError = "";
+
+        void StartCache()
+        {
+#if !WINTOOL_TEST
+            if (!fetching)
+                FetchLayer();
+#endif
+        }
+
         async void FetchLayer()
         {
             if (fetching)
                 return;
+            int run = ++generation;
             fetching = true;
             failed = false;
-            Invalidate();
-            int target = terrain == null ? 0 : layer;
+            completed = total = 0;
+            loadError = "";
             try
             {
-                completed = 0;
-                total = 0;
-                foreach (var id in Tiles(target))
-                    total++;
-                IProgress<int> progress = new Progress<int>(
-                    delegate(int n)
-                    {
-                        if (!IsDisposed)
-                        {
-                            completed = n;
-                            Invalidate();
-                        }
-                    }
-                );
-                await Task.Run(
-                    delegate
-                    {
-                        int count = 0;
-                        Directory.CreateDirectory(LayerFolder(target));
-                        if (SvgName(target) != null)
-                        {
-                            using (var buffer = new MemoryStream())
-                            {
-                                DownloadTo(LevelUrl(target), buffer, plan.Vector ? 18000000 : 2000000);
-                                File.WriteAllBytes(VectorFile(target), buffer.ToArray());
-                            }
-                            return;
-                        }
-                        foreach (var id in Tiles(target))
-                        {
-                            progress.Report(count++);
-                            string file = CacheFile(target, id);
-                            if (File.Exists(file))
-                            {
-                                try
-                                {
-                                    using (var fs = File.OpenRead(file))
-                                    using (var tile = ReadTile(fs))
-                                        continue;
-                                }
-                                catch (InvalidDataException) { }
-                                catch (ArgumentException) { }
-                                catch (OutOfMemoryException) { }
-                            }
-                            using (var data = new MemoryStream())
-                            {
-                                DownloadTo(
-                                    (
-                                        plan != null
-                                            ? LevelUrl(target) + "/3/"
-                                            : "https://assets.tarkov.dev/maps/"
-                                                + (
-                                                    woods
-                                                        ? "woods/main_0.16/3/"
-                                                        : MapVersion + "/" + Layers[target] + "/4/"
-                                                )
-                                    )
-                                        + id.X
-                                        + "/"
-                                        + id.Y
-                                        + ".png",
-                                    data,
-                                    MaxTileSize
-                                );
-                                data.Position = 0;
-                                using (var tile = ReadTile(data))
-                                    File.WriteAllBytes(file, data.ToArray());
-                            }
-                        }
-                    }
-                );
-                if (IsDisposed)
-                    return;
-                if (target == 0)
+                batches = QueueMap();
+                foreach (var batch in batches)
+                    total += batch.Files.Count;
+                Invalidate();
+                int count = 0;
+                IProgress<int> progress = new Progress<int>(n =>
                 {
-                    terrain = ReadLayer(0);
-                    if (layer != 0)
+                    if (run == generation && !IsDisposed && n > completed)
+                    {
+                        completed = n;
+                        Invalidate();
+                    }
+                });
+                foreach (var batch in batches)
+                {
+                    await Task.Run(
+                        () =>
+                            Parallel.ForEach(
+                                batch.Files,
+                                new ParallelOptions { MaxDegreeOfParallelism = 3 },
+                                (file, state) =>
+                                {
+                                    if (run != generation)
+                                    {
+                                        state.Stop();
+                                        return;
+                                    }
+                                    try
+                                    {
+                                        if (file.EnsureCached())
+                                            System.Threading.Interlocked.Increment(ref batch.Added);
+                                        else
+                                            System.Threading.Interlocked.Increment(ref batch.Cached);
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        System.Threading.Interlocked.Increment(ref batch.Errors);
+                                        batch.Error = Path.GetFileName(file.Path) + " · " + ex.Message;
+                                    }
+                                    progress.Report(System.Threading.Interlocked.Increment(ref count));
+                                }
+                            )
+                    );
+                    if (run != generation || IsDisposed)
+                        return;
+                    completed = count;
+                    if (batch.Errors > 0)
+                    {
+                        failed = true;
+                        loadError = batch.Error;
+                    }
+                    if (terrain == null)
+                        terrain = ReadLayer(0);
+                    if (layer != 0 && upper == null)
                         SetLayer(layer);
+                    Invalidate();
                 }
-                else if (target == layer)
-                    SetLayer(target);
-                failed = terrain == null || (target == layer && layer != 0 && upper == null);
+                if (terrain == null || (layer != 0 && upper == null))
+                {
+                    failed = true;
+                    if (loadError == "")
+                        loadError = "Не удалось отрисовать выбранный слой";
+                }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                failed = true;
+                if (run == generation)
+                {
+                    failed = true;
+                    loadError = ex.Message;
+                }
             }
             finally
             {
-                fetching = false;
-                if (!IsDisposed)
+                if (run == generation && !IsDisposed)
+                {
+                    fetching = false;
                     Invalidate();
+                }
             }
         }
 
